@@ -1,0 +1,13 @@
+/target
+/anti-slop
+/webview2
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.csv
+*cookies*.json
+*.exe
+*.pdb
+.DS_Store
+Thumbs.db
