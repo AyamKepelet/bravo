@@ -4,6 +4,7 @@ mod brave_import;
 mod page_scripts;
 mod profile;
 mod shield;
+mod suggest;
 mod url_util;
 mod vault;
 mod webview2_hooks;
@@ -15,17 +16,18 @@ use serde::{Deserialize, Serialize};
 use tao::dpi::{LogicalPosition, LogicalSize};
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
-use tao::window::{Fullscreen, Window, WindowBuilder};
+use tao::window::{Fullscreen, Icon, Window, WindowBuilder};
 use wry::dpi::{LogicalPosition as WryPos, LogicalSize as WrySize};
 use wry::{Rect, WebContext, WebView, WebViewBuilder};
 
 use crate::profile::{Bookmark, HistoryEntry, Profile, SavedTab, Suggestion, TabGroup};
 use crate::shield::Shield;
-use crate::url_util::{extract_host, resolve_input, NEWTAB_URL};
+use crate::url_util::{extract_host, resolve_input, DOWNLOADS_URL, EXTENSIONS_URL, NEWTAB_URL};
 
 const CHROME_HEIGHT: f64 = 114.0;
 const SIDEBAR_RAIL_W: f64 = 48.0;
 const SIDEBAR_PANEL_W: f64 = 316.0;
+const AI_PANEL_W: f64 = 390.0;
 const AUTO_SLEEP_SECS: u64 = 300; // 5 minutes
 const SLEEP_TICK_SECS: u64 = 15;
 
@@ -33,13 +35,22 @@ const CHROME_HTML: &str = include_str!("chrome_ui.html");
 const SIDEBAR_HTML: &str = include_str!("sidebar_ui.html");
 const POPUP_HTML: &str = include_str!("popup_ui.html");
 const NEWTAB_HTML: &str = include_str!("newtab.html");
+const DOWNLOADS_HTML: &str = include_str!("downloads.html");
+const EXTENSIONS_HTML: &str = include_str!("extensions.html");
+const BRAVO_LOGO_PNG: &[u8] = include_bytes!("../assets/bravo-logo.png");
+const BRAVO_ICON_RGBA: &[u8] = include_bytes!("../assets/bravo-64.rgba");
+const BRAVO_LOGO_B64: &str = include_str!("../assets/bravo-32.b64");
 
 #[derive(Debug)]
 enum UserEvent {
     ChromeCmd(ChromeCmd),
     TabTitle { id: u64, title: String },
     TabUrl { id: u64, url: String },
+    TabFavicon { id: u64, url: String },
     TabShortcut(String),
+    InternalAction(String),
+    WebSuggestions { seq: u64, items: Vec<String> },
+    DownloadStarted { filename: String, url: String, path: String, total_bytes: i64 },
     SleepTick,
     ShieldBlocked,
     ExitRequested,
@@ -70,11 +81,15 @@ enum ChromeCmd {
     Reload,
     ToggleBookmark,
     ToggleShield,
+    ToggleAutoSleep,
     ToggleReader,
+    ToggleAiPanel,
+    OpenInternal { url: String },
     ImportBrave,
     ImportLogins,
     FillLogin,
     Suggest { query: String },
+    HighlightSuggestion { index: i32 },
     OpenPopup { kind: String, group_id: Option<u64> },
     ClosePopup { #[serde(default)] only_kind: Option<String> },
     SetSidebar { visible: bool },
@@ -94,6 +109,7 @@ struct UiTab {
     id: u64,
     title: String,
     url: String,
+    favicon: String,
     active: bool,
     sleeping: bool,
     pinned: bool,
@@ -108,6 +124,8 @@ struct UiState {
     bookmarked: bool,
     has_saved_login: bool,
     shield_enabled: bool,
+    auto_sleep_enabled: bool,
+    ai_panel_open: bool,
     blocked_count: u64,
     bookmarks: Vec<Bookmark>,
     history: Vec<HistoryEntry>,
@@ -128,6 +146,7 @@ struct Tab {
     id: u64,
     url: String,
     title: String,
+    favicon: String,
     pinned: bool,
     group_id: Option<u64>,
     last_active: Instant,
@@ -151,9 +170,14 @@ struct BrowserState {
     accent: String,
     zoom_pct: i32,
     is_private: bool,
+    auto_sleep_enabled: bool,
+    ai_panel_open: bool,
+    ai_webview: Option<WebView>,
     status: String,
-    popup_kind: String, // "" | "menu" | "group" | "suggestions"
+    popup_kind: String, // "" | "menu" | "group" | "extensions" | "suggestions"
     popup_group_id: Option<u64>,
+    suggest_seq: u64,
+    local_suggestions: Vec<Suggestion>,
     suggestions: Vec<Suggestion>,
 }
 
@@ -207,10 +231,21 @@ fn render_newtab_html(bookmarks: &[Bookmark], accent: &str, is_private: bool) ->
                     .or_else(|| title_raw.chars().next())
                     .unwrap_or('B')
                     .to_ascii_uppercase();
-                let host_esc = escape_html(host.trim_start_matches("www."));
-                format!(
-                    r#"<a class="card" href="{url}" title="{url}"><span class="card-icon">{initial}</span><span class="card-meta"><span class="card-title">{title}</span><span class="card-host">{host_esc}</span></span></a>"#
-                )
+                let origin = url::Url::parse(&b.url)
+                    .ok()
+                    .map(|u| u.origin().ascii_serialization())
+                    .filter(|o| o != "null");
+                match origin {
+                    Some(orig) => {
+                        let orig_esc = escape_html(&orig);
+                        format!(
+                            r#"<a class="tile" href="{url}" title="{url}"><span class="tile-icon"><span class="tile-letter">{initial}</span><img src="{orig_esc}/favicon.ico" alt="" width="28" height="28" onerror="this.remove()"></span><span class="tile-name">{title}</span></a>"#
+                        )
+                    }
+                    None => format!(
+                        r#"<a class="tile" href="{url}" title="{url}"><span class="tile-icon"><span class="tile-letter">{initial}</span></span><span class="tile-name">{title}</span></a>"#
+                    ),
+                }
             })
             .collect::<Vec<_>>()
             .join("\n")
@@ -253,30 +288,72 @@ fn sidebar_rect(window: &Window, state: &BrowserState) -> Rect {
     }
 }
 
-/// Active Tab sits strictly to the right of Sidebar and below Chrome Bar.
+fn internal_to_http(url: &str) -> String {
+    match url {
+        NEWTAB_URL => "http://bravo.localhost/newtab".to_string(),
+        DOWNLOADS_URL => "http://bravo.localhost/downloads".to_string(),
+        EXTENSIONS_URL => "http://bravo.localhost/extensions".to_string(),
+        other => other.to_string(),
+    }
+}
+
+fn http_to_internal(url: &str) -> String {
+    if url.starts_with("http://bravo.localhost/newtab") {
+        NEWTAB_URL.to_string()
+    } else if url.starts_with("http://bravo.localhost/downloads") {
+        DOWNLOADS_URL.to_string()
+    } else if url.starts_with("http://bravo.localhost/extensions") {
+        EXTENSIONS_URL.to_string()
+    } else {
+        url.to_string()
+    }
+}
+
+/// Active Tab sits strictly between Sidebar (left) and optional AI Panel (right), below Chrome Bar.
 fn tab_rect(window: &Window, state: &BrowserState) -> Rect {
     let scale = window.scale_factor();
     let size = window.inner_size().to_logical::<f64>(scale);
     let left = state.sidebar_width();
+    let right_panel = if state.ai_panel_open { AI_PANEL_W } else { 0.0 };
     Rect {
         position: WryPos::new(left, CHROME_HEIGHT).into(),
         size: WrySize::new(
-            (size.width - left).max(1.0),
+            (size.width - left - right_panel).max(1.0),
             (size.height - CHROME_HEIGHT).max(1.0),
         )
         .into(),
     }
 }
 
-/// Exact-sized floating Popup rect (Menu, Group Manager, or URL Autocomplete) raised to HWND_TOP.
+/// Right-side AI Assistant Side Panel (Ask Gemini), docked cleanly on the right edge.
+fn ai_panel_rect(window: &Window) -> Rect {
+    let scale = window.scale_factor();
+    let size = window.inner_size().to_logical::<f64>(scale);
+    let w = AI_PANEL_W.min((size.width * 0.45).max(260.0));
+    Rect {
+        position: WryPos::new((size.width - w).max(0.0), CHROME_HEIGHT).into(),
+        size: WrySize::new(w, (size.height - CHROME_HEIGHT).max(1.0)).into(),
+    }
+}
+
+/// Exact-sized floating Popup rect (Menu, Group Manager, Extensions, or URL Autocomplete) raised to HWND_TOP.
 fn popup_rect(window: &Window, state: &BrowserState) -> Rect {
     let scale = window.scale_factor();
     let size = window.inner_size().to_logical::<f64>(scale);
     match state.popup_kind.as_str() {
         "menu" => {
-            let w = 296.0_f64.min(size.width - 16.0).max(200.0);
-            let h = 482.0_f64.min(size.height - 96.0).max(200.0);
+            let w = 310.0_f64.min(size.width - 16.0).max(220.0);
+            let h = 520.0_f64.min(size.height - 96.0).max(220.0);
             let x = (size.width - w - 10.0).max(8.0);
+            Rect {
+                position: WryPos::new(x, 86.0).into(),
+                size: WrySize::new(w, h).into(),
+            }
+        }
+        "extensions" => {
+            let w = 310.0_f64.min(size.width - 16.0).max(220.0);
+            let h = 264.0_f64.min(size.height - 96.0).max(180.0);
+            let x = (size.width - w - 92.0).max(8.0);
             Rect {
                 position: WryPos::new(x, 86.0).into(),
                 size: WrySize::new(w, h).into(),
@@ -285,18 +362,18 @@ fn popup_rect(window: &Window, state: &BrowserState) -> Rect {
         "group" => {
             let w = 336.0_f64.min(size.width - 24.0).max(240.0);
             let h = 360.0_f64.min(size.height - 60.0).max(220.0);
-            let x = (size.width - w - 16.0).min(240.0).max(12.0);
+            let x = (size.width - w - 16.0).max(12.0);
             Rect {
                 position: WryPos::new(x, 42.0).into(),
                 size: WrySize::new(w, h).into(),
             }
         }
         "suggestions" => {
-            let w = (size.width - 300.0).clamp(320.0, 680.0);
-            let rows = state.suggestions.len().clamp(1, 7) as f64;
-            let h = (rows * 44.0 + 12.0).min(size.height - 100.0);
+            let w = (size.width - 280.0).clamp(360.0, 740.0);
+            let rows = state.suggestions.len().clamp(1, 8) as f64;
+            let h = (rows * 40.0 + 12.0).min(size.height - 100.0);
             Rect {
-                position: WryPos::new(136.0, 84.0).into(),
+                position: WryPos::new(124.0, 82.0).into(),
                 size: WrySize::new(w, h).into(),
             }
         }
@@ -334,6 +411,13 @@ fn sync_layout(
         }
     }
 
+    if let Some(ai_wv) = &state.ai_webview {
+        let _ = ai_wv.set_visible(state.ai_panel_open);
+        if state.ai_panel_open {
+            let _ = ai_wv.set_bounds(ai_panel_rect(window));
+        }
+    }
+
     let popup_open = !state.popup_kind.is_empty();
     let _ = popup.set_visible(popup_open);
     if popup_open {
@@ -361,19 +445,53 @@ fn spawn_tab_webview(
     let shield_ipc = shield.clone();
     let init_script = page_scripts::build_tab_init_script(shield.is_enabled());
 
+    let shield_proto = shield.clone();
     let builder = WebViewBuilder::with_web_context(web_context)
         .with_autoplay(true)
         .with_bounds(rect)
         .with_initialization_script(&init_script)
-        .with_custom_protocol("bravo".into(), move |_wv_id, _req| {
-            let (bms, accent, is_private) = profile
-                .lock()
-                .map(|p| (p.list_bookmarks(24), p.accent_color(), p.is_private))
-                .unwrap_or_else(|_| (Vec::new(), "crimson".to_string(), false));
-            let body = render_newtab_html(&bms, &accent, is_private).into_bytes();
+        .with_custom_protocol("bravo".into(), move |_wv_id, req| {
+            let path = req.uri().path();
+            if path == "/logo.png" {
+                return wry::http::Response::builder()
+                    .header("Content-Type", "image/png")
+                    .body(std::borrow::Cow::Borrowed(BRAVO_LOGO_PNG))
+                    .unwrap();
+            }
+            let html = if path == "/downloads" {
+                let (downloads, accent) = profile
+                    .lock()
+                    .map(|p| (p.list_downloads(120), p.accent_color()))
+                    .unwrap_or_else(|_| (Vec::new(), "crimson".to_string()));
+                let json = serde_json::to_string(&downloads).unwrap_or_else(|_| "[]".to_string());
+                DOWNLOADS_HTML
+                    .replace("{{DOWNLOADS_JSON}}", &json)
+                    .replace("{{ACCENT}}", accent_hex(&accent))
+            } else if path == "/extensions" {
+                let (accent, auto_sleep) = profile
+                    .lock()
+                    .map(|p| (p.accent_color(), p.auto_sleep_enabled()))
+                    .unwrap_or_else(|_| ("crimson".to_string(), true));
+                EXTENSIONS_HTML
+                    .replace("{{ACCENT}}", accent_hex(&accent))
+                    .replace(
+                        "{{SHIELD_ENABLED}}",
+                        if shield_proto.is_enabled() { "true" } else { "false" },
+                    )
+                    .replace(
+                        "{{AUTO_SLEEP_ENABLED}}",
+                        if auto_sleep { "true" } else { "false" },
+                    )
+            } else {
+                let (bms, accent, is_private) = profile
+                    .lock()
+                    .map(|p| (p.list_bookmarks(24), p.accent_color(), p.is_private))
+                    .unwrap_or_else(|_| (Vec::new(), "crimson".to_string(), false));
+                render_newtab_html(&bms, &accent, is_private)
+            };
             wry::http::Response::builder()
                 .header("Content-Type", "text/html; charset=utf-8")
-                .body(std::borrow::Cow::Owned(body))
+                .body(std::borrow::Cow::Owned(html.into_bytes()))
                 .unwrap()
         })
         .with_document_title_changed_handler(move |title| {
@@ -397,19 +515,30 @@ fn spawn_tab_webview(
             } else if body == "shield:yt_blocked" {
                 shield_ipc.record_blocked();
                 let _ = proxy_ipc.send_event(UserEvent::ShieldBlocked);
+            } else if let Some(icon) = body.strip_prefix("favicon:") {
+                if (icon.starts_with("https://")
+                    || icon.starts_with("http://")
+                    || icon.starts_with("data:image/"))
+                    && icon.len() <= 65536
+                {
+                    let _ = proxy_ipc.send_event(UserEvent::TabFavicon {
+                        id: tab_id,
+                        url: icon.to_string(),
+                    });
+                }
+            } else if let Some(action) = body.strip_prefix("internal:") {
+                let _ = proxy_ipc.send_event(UserEvent::InternalAction(action.to_string()));
             }
         });
 
-    let builder = if url == NEWTAB_URL {
-        builder.with_url("http://bravo.localhost/newtab")
-    } else {
-        builder.with_url(url)
-    };
+    let target_url = internal_to_http(url);
+    let builder = builder.with_url(&target_url);
 
     let webview = builder
         .build_as_child(window)
         .map_err(|e| format!("failed to create tab webview: {e}"))?;
-    webview2_hooks::attach_shield_hook(&webview, shield, proxy);
+    webview2_hooks::attach_shield_hook(&webview, shield, proxy.clone());
+    webview2_hooks::attach_download_hook(&webview, proxy);
     webview2_hooks::set_zoom_factor(&webview, (zoom_pct as f64) / 100.0);
     Ok(webview)
 }
@@ -466,6 +595,7 @@ fn push_ui_state(
                 id: t.id,
                 title: t.title.clone(),
                 url: t.url.clone(),
+                favicon: t.favicon.clone(),
                 active: t.id == state.active_id,
                 sleeping: t.is_sleeping(),
                 pinned: t.pinned,
@@ -477,6 +607,8 @@ fn push_ui_state(
         bookmarked,
         has_saved_login,
         shield_enabled: shield.is_enabled(),
+        auto_sleep_enabled: state.auto_sleep_enabled,
+        ai_panel_open: state.ai_panel_open,
         blocked_count: shield.blocked_count(),
         bookmarks,
         history,
@@ -540,6 +672,7 @@ fn main() {
     let shield = Arc::new(Shield::new(profile.shield_enabled()));
     let webview_data_dir = profile.webview_data_dir.clone();
     let sidebar_visible = profile.sidebar_visible();
+    let auto_sleep_enabled = profile.auto_sleep_enabled();
     let accent = profile.accent_color();
     let restored_session = if is_private {
         Vec::new()
@@ -565,12 +698,14 @@ fn main() {
     });
 
     let title = if is_private {
-        "Bravo GX (Private)"
+        "Bravo (Private)"
     } else {
-        "Bravo GX"
+        "Bravo"
     };
+    let window_icon = Icon::from_rgba(BRAVO_ICON_RGBA.to_vec(), 64, 64).ok();
     let window = WindowBuilder::new()
         .with_title(title)
+        .with_window_icon(window_icon)
         .with_inner_size(LogicalSize::new(1360.0, 860.0))
         .with_position(LogicalPosition::new(50.0, 28.0))
         .build(&event_loop)
@@ -596,19 +731,28 @@ fn main() {
         accent,
         zoom_pct: 100,
         is_private,
+        auto_sleep_enabled,
+        ai_panel_open: false,
+        ai_webview: None,
         status: initial_status,
         popup_kind: String::new(),
         popup_group_id: None,
+        suggest_seq: 0,
+        local_suggestions: Vec::new(),
         suggestions: Vec::new(),
     };
 
     // IMPORTANT: with_autoplay(true) on the first WebView boots WebView2 with
     // --autoplay-policy=no-user-gesture-required so YouTube plays immediately.
+    let chrome_html = CHROME_HTML.replace(
+        "{{LOGO_DATA_URI}}",
+        &format!("data:image/png;base64,{}", BRAVO_LOGO_B64.trim()),
+    );
     let chrome_proxy = proxy.clone();
     let chrome = WebViewBuilder::with_web_context(&mut web_context)
         .with_autoplay(true)
         .with_bounds(chrome_rect(&window))
-        .with_html(CHROME_HTML)
+        .with_html(&chrome_html)
         .with_ipc_handler(move |req| {
             if let Ok(cmd) = serde_json::from_str::<ChromeCmd>(req.body()) {
                 let _ = chrome_proxy.send_event(UserEvent::ChromeCmd(cmd));
@@ -665,6 +809,7 @@ fn main() {
             id,
             url: NEWTAB_URL.to_string(),
             title: "New Tab".to_string(),
+            favicon: String::new(),
             pinned: false,
             group_id: None,
             last_active: Instant::now(),
@@ -682,6 +827,7 @@ fn main() {
                 id,
                 url: saved.url,
                 title: saved.title,
+                favicon: String::new(),
                 pinned: saved.pinned,
                 group_id: saved.group_id,
                 last_active: Instant::now(),
@@ -754,18 +900,90 @@ fn main() {
                 }
 
                 UserEvent::TabUrl { id, url } => {
-                    let display_url = if url.starts_with("http://bravo.localhost/newtab") {
-                        NEWTAB_URL.to_string()
-                    } else {
-                        url.clone()
-                    };
+                    let display_url = http_to_internal(&url);
                     if let Some(tab) = state.tabs.iter_mut().find(|t| t.id == id) {
+                        if extract_host(&tab.url) != extract_host(&display_url) {
+                            tab.favicon.clear();
+                        }
                         tab.url = display_url;
                         if let Ok(p) = profile.lock() {
                             p.record_visit(&tab.url, &tab.title);
                         }
                     }
                     push_ui_state(&chrome, &sidebar, &popup, &state, &profile, &shield);
+                }
+
+                UserEvent::TabFavicon { id, url } => {
+                    let mut changed = false;
+                    if let Some(tab) = state.tabs.iter_mut().find(|t| t.id == id) {
+                        if tab.favicon != url {
+                            tab.favicon = url;
+                            changed = true;
+                        }
+                    }
+                    if changed {
+                        push_ui_state(&chrome, &sidebar, &popup, &state, &profile, &shield);
+                    }
+                }
+
+                UserEvent::WebSuggestions { seq, items } => {
+                    if seq == state.suggest_seq && !items.is_empty() {
+                        let mut merged = state.local_suggestions.clone();
+                        for term in items {
+                            if merged.len() >= 8 {
+                                break;
+                            }
+                            let url = resolve_input(&term);
+                            if !merged.iter().any(|s| s.title.eq_ignore_ascii_case(&term)) {
+                                merged.push(Suggestion {
+                                    url,
+                                    title: term,
+                                    kind: "search".to_string(),
+                                });
+                            }
+                        }
+                        state.suggestions = merged;
+                        if !state.suggestions.is_empty()
+                            && (state.popup_kind.is_empty() || state.popup_kind == "suggestions")
+                        {
+                            state.popup_kind = "suggestions".to_string();
+                        }
+                        push_ui_state(&chrome, &sidebar, &popup, &state, &profile, &shield);
+                        sync_layout(&window, &chrome, &sidebar, &popup, &mut state);
+                    }
+                }
+
+                UserEvent::DownloadStarted {
+                    filename,
+                    url,
+                    path,
+                    total_bytes,
+                } => {
+                    if let Ok(p) = profile.lock() {
+                        p.record_download(&filename, &url, &path, total_bytes);
+                    }
+                    state.status = format!("Downloading {filename}");
+                    push_ui_state(&chrome, &sidebar, &popup, &state, &profile, &shield);
+                }
+
+                UserEvent::InternalAction(action) => {
+                    if action == "clear_downloads" {
+                        if let Ok(p) = profile.lock() {
+                            let _ = p.clear_downloads();
+                        }
+                        state.status = "Cleared download history".to_string();
+                        push_ui_state(&chrome, &sidebar, &popup, &state, &profile, &shield);
+                    } else if action == "toggle_shield" {
+                        let _ = proxy.send_event(UserEvent::ChromeCmd(ChromeCmd::ToggleShield));
+                    } else if action == "toggle_auto_sleep" {
+                        let _ = proxy.send_event(UserEvent::ChromeCmd(ChromeCmd::ToggleAutoSleep));
+                    } else if let Some(path) = action.strip_prefix("reveal:") {
+                        if !path.is_empty() {
+                            let _ = std::process::Command::new("explorer.exe")
+                                .arg(format!("/select,{path}"))
+                                .spawn();
+                        }
+                    }
                 }
 
                 UserEvent::TabShortcut(action) => {
@@ -781,6 +999,13 @@ fn main() {
                         "print" => Some(ChromeCmd::PrintPage),
                         "find" => Some(ChromeCmd::FindInPage),
                         "fullscreen" => Some(ChromeCmd::ToggleFullscreen),
+                        "downloads" => Some(ChromeCmd::OpenInternal {
+                            url: DOWNLOADS_URL.to_string(),
+                        }),
+                        "history" => Some(ChromeCmd::OpenSidebarPanel {
+                            panel: "history".to_string(),
+                        }),
+                        "clear_data" => Some(ChromeCmd::ClearBrowsingData),
                         "focus_url" => {
                             let _ = chrome.focus();
                             let _ = chrome.evaluate_script(
@@ -796,6 +1021,9 @@ fn main() {
                 }
 
                 UserEvent::SleepTick => {
+                    if !state.auto_sleep_enabled {
+                        return;
+                    }
                     let now = Instant::now();
                     let active_id = state.active_id;
                     let mut slept = 0;
@@ -896,7 +1124,10 @@ fn handle_chrome_cmd(
             }
             push_ui_state(chrome, sidebar, popup, state, profile, shield);
             sync_layout(window, chrome, sidebar, popup, state);
-            if state.popup_kind == "menu" || state.popup_kind == "group" {
+            if state.popup_kind == "menu"
+                || state.popup_kind == "group"
+                || state.popup_kind == "extensions"
+            {
                 let _ = popup.focus();
             }
         }
@@ -964,15 +1195,22 @@ fn handle_chrome_cmd(
         }
 
         ChromeCmd::Suggest { query } => {
-            let items = if query.trim().is_empty() {
-                Vec::new()
+            state.suggest_seq = state.suggest_seq.wrapping_add(1);
+            let seq = state.suggest_seq;
+            let trimmed = query.trim().to_string();
+            let local = if trimmed.is_empty() {
+                profile
+                    .lock()
+                    .map(|p| p.recent_suggestions(7))
+                    .unwrap_or_default()
             } else {
                 profile
                     .lock()
-                    .map(|p| p.search_suggestions(&query, 7))
+                    .map(|p| p.search_suggestions(&trimmed, 4))
                     .unwrap_or_default()
             };
-            state.suggestions = items;
+            state.local_suggestions = local.clone();
+            state.suggestions = local;
             if state.suggestions.is_empty() {
                 if state.popup_kind == "suggestions" {
                     state.popup_kind.clear();
@@ -982,6 +1220,25 @@ fn handle_chrome_cmd(
             }
             push_ui_state(chrome, sidebar, popup, state, profile, shield);
             sync_layout(window, chrome, sidebar, popup, state);
+
+            if !trimmed.is_empty() && !trimmed.contains("://") {
+                let bg_proxy = proxy.clone();
+                std::thread::spawn(move || {
+                    let web_items = suggest::fetch_web_suggestions(&trimmed, 6);
+                    if !web_items.is_empty() {
+                        let _ = bg_proxy.send_event(UserEvent::WebSuggestions {
+                            seq,
+                            items: web_items,
+                        });
+                    }
+                });
+            }
+        }
+
+        ChromeCmd::HighlightSuggestion { index } => {
+            let _ = popup.evaluate_script(&format!(
+                "window.__bravoHighlightSug && window.__bravoHighlightSug({index});"
+            ));
         }
 
         ChromeCmd::NewWindow => {
@@ -1021,6 +1278,7 @@ fn handle_chrome_cmd(
                 id,
                 url: NEWTAB_URL.to_string(),
                 title: "New Tab".to_string(),
+                favicon: String::new(),
                 pinned: false,
                 group_id: None,
                 last_active: Instant::now(),
@@ -1152,6 +1410,11 @@ fn handle_chrome_cmd(
         ChromeCmd::TogglePin { id } => {
             if let Some(tab) = state.tabs.iter_mut().find(|t| t.id == id) {
                 tab.pinned = !tab.pinned;
+                state.status = if tab.pinned {
+                    "Pinned tab".to_string()
+                } else {
+                    "Unpinned tab".to_string()
+                };
             }
             push_ui_state(chrome, sidebar, popup, state, profile, shield);
         }
@@ -1262,17 +1525,102 @@ fn handle_chrome_cmd(
         ChromeCmd::Navigate { input } => {
             state.popup_kind.clear();
             state.popup_group_id = None;
+            state.suggest_seq = state.suggest_seq.wrapping_add(1);
             let resolved = resolve_input(&input);
-            let target_url = if resolved == NEWTAB_URL {
-                "http://bravo.localhost/newtab".to_string()
-            } else {
-                resolved.clone()
-            };
+            let target_url = internal_to_http(&resolved);
             if let Some(tab) = state.active_tab_mut() {
                 tab.url = resolved;
                 if let Some(wv) = &tab.webview {
                     let _ = wv.load_url(&target_url);
                 }
+            }
+            sync_layout(window, chrome, sidebar, popup, state);
+            push_ui_state(chrome, sidebar, popup, state, profile, shield);
+        }
+
+        ChromeCmd::OpenInternal { url } => {
+            state.popup_kind.clear();
+            state.popup_group_id = None;
+            if let Some(existing) = state.tabs.iter().find(|t| t.url == url) {
+                let id = existing.id;
+                handle_chrome_cmd(
+                    ChromeCmd::SelectTab { id },
+                    window,
+                    chrome,
+                    sidebar,
+                    popup,
+                    web_context,
+                    state,
+                    profile,
+                    shield,
+                    proxy,
+                );
+                return;
+            }
+            if let Some(prev) = state.active_tab_mut() {
+                prev.last_active = Instant::now();
+            }
+            let id = state.next_id;
+            state.next_id += 1;
+            state.active_id = id;
+            let rect = tab_rect(window, state);
+            let title = match url.as_str() {
+                DOWNLOADS_URL => "Downloads",
+                EXTENSIONS_URL => "Extensions",
+                _ => "New Tab",
+            };
+            let wv = spawn_tab_webview(
+                window,
+                web_context,
+                id,
+                &url,
+                rect,
+                state.zoom_pct,
+                shield.clone(),
+                profile.clone(),
+                proxy.clone(),
+            )
+            .ok();
+            state.tabs.push(Tab {
+                id,
+                url,
+                title: title.to_string(),
+                favicon: String::new(),
+                pinned: false,
+                group_id: None,
+                last_active: Instant::now(),
+                webview: wv,
+            });
+            sync_layout(window, chrome, sidebar, popup, state);
+            push_ui_state(chrome, sidebar, popup, state, profile, shield);
+        }
+
+        ChromeCmd::ToggleAutoSleep => {
+            state.auto_sleep_enabled = !state.auto_sleep_enabled;
+            if let Ok(p) = profile.lock() {
+                p.set_auto_sleep_enabled(state.auto_sleep_enabled);
+            }
+            state.status = if state.auto_sleep_enabled {
+                "Auto Tab Sleeper enabled".to_string()
+            } else {
+                "Auto Tab Sleeper paused".to_string()
+            };
+            push_ui_state(chrome, sidebar, popup, state, profile, shield);
+        }
+
+        ChromeCmd::ToggleAiPanel => {
+            state.popup_kind.clear();
+            state.popup_group_id = None;
+            state.ai_panel_open = !state.ai_panel_open;
+            if state.ai_panel_open && state.ai_webview.is_none() {
+                let rect = ai_panel_rect(window);
+                let wv = WebViewBuilder::with_web_context(web_context)
+                    .with_autoplay(true)
+                    .with_bounds(rect)
+                    .with_url("https://gemini.google.com/")
+                    .build_as_child(window)
+                    .ok();
+                state.ai_webview = wv;
             }
             sync_layout(window, chrome, sidebar, popup, state);
             push_ui_state(chrome, sidebar, popup, state, profile, shield);

@@ -2,17 +2,17 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Bravo GX Sidebar</title>
+<title>Bravo Sidebar</title>
 <style>
   :root {
-    --bg: #0c0b12;
-    --surface: #13111d;
-    --elevated: #1b182a;
-    --hover: #242038;
+    --bg: #161618;
+    --surface: #222225;
+    --elevated: #2a2a2e;
+    --hover: #303035;
     --border: rgba(255,255,255,0.08);
     --border-strong: rgba(255,255,255,0.14);
-    --text: #f3f1fa;
-    --muted: #9e97b8;
+    --text: #ececee;
+    --muted: #a0a0a8;
     --accent: #fa1e4e;
     --accent-soft: rgba(250,30,78,0.16);
   }
@@ -35,7 +35,7 @@
 
   .shell { display: flex; width: 100%; height: 100%; }
 
-  /* 48px Opera GX Left Rail */
+  /* 48px Left Sidebar Rail */
   .rail {
     width: 48px;
     height: 100%;
@@ -164,8 +164,8 @@
 </head>
 <body>
   <div class="shell">
-    <nav class="rail" aria-label="Bravo GX Sidebar Rail">
-      <button type="button" class="rail-btn" data-panel="gx" aria-label="GX Control" title="GX Control (RAM Saver)">
+    <nav class="rail" aria-label="Bravo Sidebar Rail">
+      <button type="button" class="rail-btn" data-panel="gx" aria-label="RAM Saver" title="RAM Saver">
         <svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 10 10"/><path d="M12 12 19 5"/><circle cx="12" cy="12" r="2"/></svg>
       </button>
       <button type="button" class="rail-btn" data-panel="bookmarks" aria-label="Bookmarks" title="Bookmarks">
@@ -181,14 +181,14 @@
         <svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
       </button>
       <div class="spacer"></div>
-      <button type="button" class="rail-btn" data-panel="accent" aria-label="GX Themes" title="GX Accent Theme">
+      <button type="button" class="rail-btn" data-panel="accent" aria-label="Accent Theme" title="Accent Theme">
         <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="9" cy="10" r="1.3"/><circle cx="15" cy="10" r="1.3"/><circle cx="12" cy="15" r="1.3"/></svg>
       </button>
     </nav>
 
     <aside class="panel" id="panel">
       <div class="panel-head">
-        <span id="panel-title">GX Control</span>
+        <span id="panel-title">RAM Saver</span>
         <button type="button" class="close-btn" id="panel-close" aria-label="Close panel">×</button>
       </div>
       <div class="panel-body" id="panel-body"></div>
@@ -228,7 +228,7 @@
     bodyEl.innerHTML = '';
 
     if (p === 'gx') {
-      titleEl.textContent = 'GX Control';
+      titleEl.textContent = 'RAM Saver';
       const total = Math.max(1, state.active_count + state.sleeping_count);
       const savedPct = Math.round((state.sleeping_count / total) * 100);
       bodyEl.innerHTML = `
@@ -324,11 +324,11 @@
       `;
       document.getElementById('sh-toggle').onclick = () => send({ cmd: 'toggle_shield' });
     } else if (p === 'accent') {
-      titleEl.textContent = 'GX Accent Theme';
+      titleEl.textContent = 'Accent Theme';
       const list = document.createElement('div');
       list.className = 'swatches';
       [
-        ['crimson', 'GX Crimson', '#fa1e4e'],
+        ['crimson', 'Crimson', '#fa1e4e'],
         ['cyan', 'Cyber Cyan', '#00e5ff'],
         ['violet', 'Ultraviolet', '#a855f7'],
         ['lime', 'Vapor Lime', '#84cc16'],

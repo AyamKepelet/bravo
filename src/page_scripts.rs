@@ -2,18 +2,41 @@
 /// Handles core keyboard shortcuts and YouTube Shield + instant video playback.
 pub fn build_tab_init_script(shield_enabled: bool) -> String {
     format!(
-        "window.__bravoShieldEnabled = {};\n{}\n{}",
+        "window.__bravoShieldEnabled = {};\n{}\n{}\n{}",
         if shield_enabled { "true" } else { "false" },
         TAB_SHORTCUTS_JS,
-        YOUTUBE_SHIELD_JS
+        YOUTUBE_SHIELD_JS,
+        FAVICON_JS
     )
 }
+
+const FAVICON_JS: &str = r#"
+(function() {
+  if (window.top !== window) return;
+  if (!/^https?:$/.test(location.protocol) || location.hostname === 'bravo.localhost') return;
+  let last = '';
+  const report = () => {
+    const link = document.querySelector('link[rel~="icon"][href], link[rel="apple-touch-icon"][href]');
+    let href = location.origin + '/favicon.ico';
+    if (link) { try { href = new URL(link.getAttribute('href'), location.href).href; } catch (_) {} }
+    if (href !== last) { last = href; try { window.ipc.postMessage('favicon:' + href); } catch (_) {} }
+  };
+  let t = 0;
+  const schedule = () => { clearTimeout(t); t = setTimeout(report, 150); };
+  document.addEventListener('DOMContentLoaded', () => {
+    report();
+    if (document.head) new MutationObserver(schedule).observe(document.head, { childList: true, subtree: true, attributes: true, attributeFilter: ['href', 'rel'] });
+  }, { once: true });
+  window.addEventListener('load', report, { once: true });
+})();
+"#;
 
 const TAB_SHORTCUTS_JS: &str = r#"
 window.addEventListener('keydown', (e) => {
   if (e.ctrlKey && e.shiftKey && !e.altKey) {
     const k = e.key.toLowerCase();
     if (k === 'n') { e.preventDefault(); window.ipc.postMessage('shortcut:new_private_window'); }
+    else if (k === 'delete') { e.preventDefault(); window.ipc.postMessage('shortcut:clear_data'); }
   } else if (e.ctrlKey && !e.shiftKey && !e.altKey) {
     const k = e.key.toLowerCase();
     if (k === 't') { e.preventDefault(); window.ipc.postMessage('shortcut:new_tab'); }
@@ -23,6 +46,8 @@ window.addEventListener('keydown', (e) => {
     else if (k === 'r') { e.preventDefault(); window.ipc.postMessage('shortcut:reload'); }
     else if (k === 'p') { e.preventDefault(); window.ipc.postMessage('shortcut:print'); }
     else if (k === 'f') { e.preventDefault(); window.ipc.postMessage('shortcut:find'); }
+    else if (k === 'j') { e.preventDefault(); window.ipc.postMessage('shortcut:downloads'); }
+    else if (k === 'h') { e.preventDefault(); window.ipc.postMessage('shortcut:history'); }
     else if (e.key === 'Tab') { e.preventDefault(); window.ipc.postMessage('shortcut:next_tab'); }
   } else if (e.altKey && !e.ctrlKey) {
     if (e.key === 'ArrowLeft') { e.preventDefault(); window.ipc.postMessage('shortcut:back'); }
@@ -351,7 +376,7 @@ pub fn build_autofill_script(username: &str, password: &str) -> String {
     )
 }
 
-/// Toggles an Opera GX styled Find-in-page bar in the top-right corner of the active tab.
+/// Toggles a Find-in-page bar in the top-right corner of the active tab.
 pub const OPEN_FIND_BAR_JS: &str = r#"
 (function() {
   const ID = '__bravo_find_bar';

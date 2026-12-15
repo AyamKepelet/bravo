@@ -26,6 +26,16 @@ pub struct HistoryEntry {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DownloadEntry {
+    pub id: i64,
+    pub filename: String,
+    pub url: String,
+    pub path: String,
+    pub total_bytes: i64,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TabGroup {
     pub id: u64,
     pub name: String,
@@ -157,6 +167,14 @@ impl Profile {
                      url TEXT NOT NULL,
                      password_blob BLOB NOT NULL,
                      PRIMARY KEY (host, username)
+                 );
+                 CREATE TABLE IF NOT EXISTS downloads (
+                     id INTEGER PRIMARY KEY AUTOINCREMENT,
+                     filename TEXT NOT NULL,
+                     url TEXT NOT NULL,
+                     path TEXT NOT NULL,
+                     total_bytes INTEGER NOT NULL DEFAULT 0,
+                     created_at INTEGER NOT NULL
                  );",
             )
             .map_err(|e| format!("schema init failed: {e}"))?;
@@ -181,6 +199,14 @@ impl Profile {
 
     pub fn set_shield_enabled(&self, enabled: bool) {
         let _ = self.set_meta("shield_enabled", if enabled { "1" } else { "0" });
+    }
+
+    pub fn auto_sleep_enabled(&self) -> bool {
+        self.get_meta("auto_sleep_enabled").as_deref() != Some("0")
+    }
+
+    pub fn set_auto_sleep_enabled(&self, enabled: bool) {
+        let _ = self.set_meta("auto_sleep_enabled", if enabled { "1" } else { "0" });
     }
 
     pub fn sidebar_visible(&self) -> bool {
@@ -310,6 +336,84 @@ impl Profile {
             .execute("DELETE FROM history", [])
             .map(|_| ())
             .map_err(|e| e.to_string())
+    }
+
+    pub fn record_download(&self, filename: &str, url: &str, path: &str, total_bytes: i64) {
+        if self.is_private {
+            return;
+        }
+        let _ = self.conn.execute(
+            "INSERT INTO downloads (filename, url, path, total_bytes, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![filename, url, path, total_bytes, now_secs()],
+        );
+    }
+
+    pub fn list_downloads(&self, limit: usize) -> Vec<DownloadEntry> {
+        let mut stmt = match self.conn.prepare(
+            "SELECT id, filename, url, path, total_bytes, created_at
+             FROM downloads ORDER BY created_at DESC, id DESC LIMIT ?1",
+        ) {
+            Ok(s) => s,
+            Err(_) => return Vec::new(),
+        };
+        let rows = stmt.query_map(params![limit as i64], |r| {
+            Ok(DownloadEntry {
+                id: r.get(0)?,
+                filename: r.get(1)?,
+                url: r.get(2)?,
+                path: r.get(3)?,
+                total_bytes: r.get(4)?,
+                created_at: r.get(5)?,
+            })
+        });
+        match rows {
+            Ok(iter) => iter.filter_map(Result::ok).collect(),
+            Err(_) => Vec::new(),
+        }
+    }
+
+    pub fn clear_downloads(&self) -> Result<(), String> {
+        self.conn
+            .execute("DELETE FROM downloads", [])
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
+    pub fn recent_suggestions(&self, limit: usize) -> Vec<Suggestion> {
+        let mut results = Vec::new();
+        if let Ok(mut stmt) = self.conn.prepare(
+            "SELECT url, title FROM history ORDER BY last_visit_at DESC LIMIT ?1",
+        ) {
+            if let Ok(rows) = stmt.query_map(params![limit as i64], |r| {
+                Ok(Suggestion {
+                    url: r.get(0)?,
+                    title: r.get(1)?,
+                    kind: "history".to_string(),
+                })
+            }) {
+                results.extend(rows.filter_map(Result::ok));
+            }
+        }
+        let rem = limit.saturating_sub(results.len());
+        if rem > 0 {
+            if let Ok(mut stmt) = self.conn.prepare(
+                "SELECT url, title FROM bookmarks
+                 WHERE url NOT IN (SELECT url FROM history)
+                 ORDER BY created_at DESC LIMIT ?1",
+            ) {
+                if let Ok(rows) = stmt.query_map(params![rem as i64], |r| {
+                    Ok(Suggestion {
+                        url: r.get(0)?,
+                        title: r.get(1)?,
+                        kind: "bookmark".to_string(),
+                    })
+                }) {
+                    results.extend(rows.filter_map(Result::ok));
+                }
+            }
+        }
+        results
     }
 
     pub fn import_history_entry(&self, url: &str, title: &str, visit_count: i64, last_visit_at: i64) {

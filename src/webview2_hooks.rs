@@ -4,10 +4,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use tao::event_loop::EventLoopProxy;
 use webview2_com::Microsoft::Web::WebView2::Win32::{
-    ICoreWebView2Environment, ICoreWebView2_2, ICoreWebView2_8,
+    ICoreWebView2Environment, ICoreWebView2_2, ICoreWebView2_4, ICoreWebView2_8,
     COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
 };
-use webview2_com::{take_pwstr, WebResourceRequestedEventHandler};
+use webview2_com::{take_pwstr, DownloadStartingEventHandler, WebResourceRequestedEventHandler};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{
     SetWindowPos, HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE,
@@ -118,6 +118,56 @@ pub fn attach_shield_hook(
 
         let mut token = 0i64;
         let _ = core.add_WebResourceRequested(&handler, &mut token);
+    }
+}
+
+/// Hooks WebView2's DownloadStarting event so Bravo records download history for bravo://downloads.
+pub fn attach_download_hook(webview: &WebView, proxy: EventLoopProxy<UserEvent>) {
+    unsafe {
+        let Ok(core) = webview.controller().CoreWebView2() else {
+            return;
+        };
+        let Ok(core4) = core.cast::<ICoreWebView2_4>() else {
+            return;
+        };
+        let handler = DownloadStartingEventHandler::create(Box::new(move |_sender, args| {
+            let Some(args) = args else {
+                return Ok(());
+            };
+            let mut path_pwstr = PWSTR::null();
+            let path = if args.ResultFilePath(&mut path_pwstr).is_ok() {
+                take_pwstr(path_pwstr)
+            } else {
+                String::new()
+            };
+            let (url, total_bytes) = if let Ok(op) = args.DownloadOperation() {
+                let mut uri_pwstr = PWSTR::null();
+                let u = if op.Uri(&mut uri_pwstr).is_ok() {
+                    take_pwstr(uri_pwstr)
+                } else {
+                    String::new()
+                };
+                let mut bytes: i64 = 0;
+                let _ = op.TotalBytesToReceive(&mut bytes);
+                (u, bytes)
+            } else {
+                (String::new(), 0)
+            };
+            let filename = std::path::Path::new(&path)
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("download")
+                .to_string();
+            let _ = proxy.send_event(UserEvent::DownloadStarted {
+                filename,
+                url,
+                path,
+                total_bytes,
+            });
+            Ok(())
+        }));
+        let mut token = 0i64;
+        let _ = core4.add_DownloadStarting(&handler, &mut token);
     }
 }
 

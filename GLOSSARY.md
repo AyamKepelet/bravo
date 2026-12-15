@@ -45,7 +45,7 @@ The DPAPI-encrypted password store inside Bravo's **Profile**, populated from an
 _Avoid_: Password manager, keychain, Login Data
 
 **Sidebar Rail**:
-The collapsible left vertical strip (inspired by Opera GX) providing quick access to GX Control, Bookmarks, History, **Credential Vault**, **Shield**, and accent presets.
+The collapsible left vertical strip providing quick access to RAM Saver, Bookmarks, History, **Credential Vault**, **Shield**, and accent presets.
 _Avoid_: Left bar, dock, drawer
 
 **Main Menu**:

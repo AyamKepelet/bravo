@@ -1,6 +1,12 @@
-# Bravo GX
+<p align="center">
+  <img src="./assets/bravo-logo.png" alt="Bravo Logo" width="110" />
+</p>
 
-A lightweight, low-RAM desktop web browser for Windows written in Rust (`tao` + `wry` over Windows WebView2) with an Opera GX inspired interface, automatic tab sleeping, color-coded tab groups, built-in ad and YouTube blocking, and local-only data storage.
+<h1 align="center">Bravo</h1>
+
+<p align="center">
+  A lightweight, low-RAM desktop web browser for Windows written in Rust (<code>tao</code> + <code>wry</code> over Windows WebView2) with automatic tab sleeping, color-coded tab groups, built-in ad and YouTube blocking, live search suggestions, download history, an AI side panel, and local-only data storage.
+</p>
 
 ## Download & Run
 
@@ -11,9 +17,12 @@ A lightweight, low-RAM desktop web browser for Windows written in Rust (`tao` + 
 
 ## Features
 
-- **Low-RAM Auto-Sleeping Tabs**: Inactive unpinned tabs without audio automatically unload after 5 minutes to reclaim WebView2 memory, plus a 1-click **Sleep All Inactive Tabs** control in the GX Control sidebar. Previous tabs restore as sleeping tabs on relaunch.
+- **Low-RAM Auto-Sleeping Tabs**: Inactive unpinned tabs without audio automatically unload after 5 minutes to reclaim WebView2 memory, plus a 1-click **Sleep All Inactive Tabs** control in the RAM Saver sidebar. Previous tabs restore as sleeping tabs on relaunch.
 - **Color-Coded Tab Groups**: Organize tabs into named, color-coded groups (Amber, Cyan, Crimson, Violet, Emerald) with collapse/expand, rename/recolor, 1-click sleep group, and SQLite persistence.
-- **Opera GX Inspired Shell**: Collapsible left Sidebar Rail (`GX Control`, `Bookmarks`, `History`, `Passwords & Cookies`, `Shield`, and 5 live Accent Themes), Speed Dial New Tab, and a clean Main Menu (`New tab`, `New window`, `New private window`, `Sidebar On/Off`, `Zoom`, `Fullscreen`, `Print`, `Find in page`, `Delete browsing data`).
+- **Clean Dark Shell & Favicon Tabs**: Neutral graphite UI with rounded active tabs, live site favicons, fading tab titles, right-click to pin a tab, collapsible left Sidebar Rail (`RAM Saver`, `Bookmarks`, `History`, `Passwords & Cookies`, `Shield`, and 5 Accent Themes), top-site New Tab tiles, right-side **Ask AI** panel, `bravo://downloads`, `bravo://extensions`, and a clean Main Menu.
+- **Live Search Suggestions & Arrow-Key Navigation**: Focusing the address bar displays recent history and bookmarks; typing merges local matches with live web autocomplete navigable via `ArrowDown` / `ArrowUp` and `Enter`.
+- **Ask AI Side Panel**: Toggle a right-docked Gemini side panel directly beside your active tab (lazy-loaded on first click for 0 MB idle RAM).
+- **Downloads & Extensions Pages**: Real WebView2 download tracking on `bravo://downloads` (`Ctrl+J`) with search and Reveal in Folder, plus built-in module toggles and keyboard shortcuts on `bravo://extensions`.
 - **Bravo Shield + YouTube Ad Blocker**: Request-level domain blocking with instant empty `200 OK` stubs plus YouTube player ad stripping, cosmetic hiding, and automatic playback recovery.
 - **Reader Mode**: One-click clean reading overlay for web articles with adjustable font size and Sans/Serif toggle.
 - **Local-First Brave Migration**:

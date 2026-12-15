@@ -1,12 +1,17 @@
 use url::Url;
 
 pub const NEWTAB_URL: &str = "bravo://newtab";
+pub const DOWNLOADS_URL: &str = "bravo://downloads";
+pub const EXTENSIONS_URL: &str = "bravo://extensions";
 
 /// Turns raw address-bar input into a navigable URL (or Brave Search query).
 pub fn resolve_input(raw: &str) -> String {
     let trimmed = raw.trim();
     if trimmed.is_empty() || trimmed == NEWTAB_URL {
         return NEWTAB_URL.to_string();
+    }
+    if trimmed == DOWNLOADS_URL || trimmed == EXTENSIONS_URL {
+        return trimmed.to_string();
     }
 
     if trimmed.starts_with("http://")
