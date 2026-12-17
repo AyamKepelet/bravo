@@ -1,10 +1,12 @@
 /// Injected into every Tab WebView at document start.
-/// Handles core keyboard shortcuts and YouTube Shield + instant video playback.
-pub fn build_tab_init_script(shield_enabled: bool) -> String {
+/// Handles core keyboard shortcuts (gated by an unguessable closure token + isTrusted) and YouTube Shield.
+pub fn build_tab_init_script(shield_enabled: bool, ipc_token: &str) -> String {
+    let tok_json = serde_json::to_string(ipc_token).unwrap_or_else(|_| "\"\"".to_string());
+    let shortcuts = TAB_SHORTCUTS_JS.replace("__BRAVO_TOKEN__", &tok_json);
     format!(
         "window.__bravoShieldEnabled = {};\n{}\n{}\n{}",
         if shield_enabled { "true" } else { "false" },
-        TAB_SHORTCUTS_JS,
+        shortcuts,
         YOUTUBE_SHIELD_JS,
         FAVICON_JS
     )
@@ -32,31 +34,36 @@ const FAVICON_JS: &str = r#"
 "#;
 
 const TAB_SHORTCUTS_JS: &str = r#"
-window.addEventListener('keydown', (e) => {
-  if (e.ctrlKey && e.shiftKey && !e.altKey) {
-    const k = e.key.toLowerCase();
-    if (k === 'n') { e.preventDefault(); window.ipc.postMessage('shortcut:new_private_window'); }
-    else if (k === 'delete') { e.preventDefault(); window.ipc.postMessage('shortcut:clear_data'); }
-  } else if (e.ctrlKey && !e.shiftKey && !e.altKey) {
-    const k = e.key.toLowerCase();
-    if (k === 't') { e.preventDefault(); window.ipc.postMessage('shortcut:new_tab'); }
-    else if (k === 'n') { e.preventDefault(); window.ipc.postMessage('shortcut:new_window'); }
-    else if (k === 'w') { e.preventDefault(); window.ipc.postMessage('shortcut:close_active_tab'); }
-    else if (k === 'l') { e.preventDefault(); window.ipc.postMessage('shortcut:focus_url'); }
-    else if (k === 'r') { e.preventDefault(); window.ipc.postMessage('shortcut:reload'); }
-    else if (k === 'p') { e.preventDefault(); window.ipc.postMessage('shortcut:print'); }
-    else if (k === 'f') { e.preventDefault(); window.ipc.postMessage('shortcut:find'); }
-    else if (k === 'j') { e.preventDefault(); window.ipc.postMessage('shortcut:downloads'); }
-    else if (k === 'h') { e.preventDefault(); window.ipc.postMessage('shortcut:history'); }
-    else if (e.key === 'Tab') { e.preventDefault(); window.ipc.postMessage('shortcut:next_tab'); }
-  } else if (e.altKey && !e.ctrlKey) {
-    if (e.key === 'ArrowLeft') { e.preventDefault(); window.ipc.postMessage('shortcut:back'); }
-    else if (e.key === 'ArrowRight') { e.preventDefault(); window.ipc.postMessage('shortcut:forward'); }
-  } else if (e.key === 'F11') {
-    e.preventDefault();
-    window.ipc.postMessage('shortcut:fullscreen');
-  }
-}, true);
+(function() {
+  const TOK = __BRAVO_TOKEN__;
+  const send = (action) => { try { window.ipc.postMessage('shortcut:' + TOK + ':' + action); } catch (_) {} };
+  window.addEventListener('keydown', (e) => {
+    if (!e.isTrusted) return;
+    if (e.ctrlKey && e.shiftKey && !e.altKey) {
+      const k = e.key.toLowerCase();
+      if (k === 'n') { e.preventDefault(); send('new_private_window'); }
+      else if (k === 'delete') { e.preventDefault(); send('clear_data'); }
+    } else if (e.ctrlKey && !e.shiftKey && !e.altKey) {
+      const k = e.key.toLowerCase();
+      if (k === 't') { e.preventDefault(); send('new_tab'); }
+      else if (k === 'n') { e.preventDefault(); send('new_window'); }
+      else if (k === 'w') { e.preventDefault(); send('close_active_tab'); }
+      else if (k === 'l') { e.preventDefault(); send('focus_url'); }
+      else if (k === 'r') { e.preventDefault(); send('reload'); }
+      else if (k === 'p') { e.preventDefault(); send('print'); }
+      else if (k === 'f') { e.preventDefault(); send('find'); }
+      else if (k === 'j') { e.preventDefault(); send('downloads'); }
+      else if (k === 'h') { e.preventDefault(); send('history'); }
+      else if (e.key === 'Tab') { e.preventDefault(); send('next_tab'); }
+    } else if (e.altKey && !e.ctrlKey) {
+      if (e.key === 'ArrowLeft') { e.preventDefault(); send('back'); }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); send('forward'); }
+    } else if (e.key === 'F11') {
+      e.preventDefault();
+      send('fullscreen');
+    }
+  }, true);
+})();
 "#;
 
 /// YouTube Shield + instant-play helper:
@@ -66,7 +73,7 @@ window.addEventListener('keydown', (e) => {
 const YOUTUBE_SHIELD_JS: &str = r#"
 (function() {
   const host = (location.hostname || '').toLowerCase();
-  if (!host.endsWith('youtube.com')) return;
+  if (host !== 'youtube.com' && !host.endsWith('.youtube.com')) return;
 
   let lastIpcAt = 0;
   const notifyBlocked = () => {
@@ -260,6 +267,7 @@ pub const TOGGLE_READER_MODE_JS: &str = r#"
   const allowed = new Set(['H1','H2','H3','H4','P','UL','OL','BLOCKQUOTE','PRE']);
   root.querySelectorAll('h1,h2,h3,h4,p,ul,ol,blockquote,pre').forEach((el) => {
     if (el.closest('nav, header, footer, aside, [aria-hidden="true"]')) return;
+    if (el.parentElement && el.parentElement.closest('blockquote, ul, ol, pre')) return;
     if (!allowed.has(el.tagName)) return;
     const txt = (el.innerText || '').trim();
     if (txt.length < 2) return;

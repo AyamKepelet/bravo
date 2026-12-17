@@ -96,7 +96,7 @@
       card.querySelector('.name').textContent = d.filename;
       card.querySelector('.url').textContent = d.url;
       card.querySelector('.size').textContent = fmtBytes(d.total_bytes);
-      card.querySelector('button').onclick = () => window.ipc.postMessage('internal:reveal:' + d.path);
+      card.querySelector('button').onclick = () => window.ipc.postMessage('internal:reveal:' + d.id);
       listEl.appendChild(card);
     });
   }

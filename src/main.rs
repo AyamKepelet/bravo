@@ -9,6 +9,9 @@ mod url_util;
 mod vault;
 mod webview2_hooks;
 
+use std::collections::hash_map::RandomState;
+use std::hash::{BuildHasher, Hasher};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -18,17 +21,18 @@ use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tao::window::{Fullscreen, Icon, Window, WindowBuilder};
 use wry::dpi::{LogicalPosition as WryPos, LogicalSize as WrySize};
-use wry::{Rect, WebContext, WebView, WebViewBuilder};
+use wry::{Rect, WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows};
 
 use crate::profile::{Bookmark, HistoryEntry, Profile, SavedTab, Suggestion, TabGroup};
 use crate::shield::Shield;
-use crate::url_util::{extract_host, resolve_input, DOWNLOADS_URL, EXTENSIONS_URL, NEWTAB_URL};
+use crate::url_util::{
+    extract_host, resolve_input, strip_tracking_params, DOWNLOADS_URL, EXTENSIONS_URL, NEWTAB_URL,
+};
 
 const CHROME_HEIGHT: f64 = 114.0;
 const SIDEBAR_RAIL_W: f64 = 48.0;
 const SIDEBAR_PANEL_W: f64 = 316.0;
 const AI_PANEL_W: f64 = 390.0;
-const AUTO_SLEEP_SECS: u64 = 300; // 5 minutes
 const SLEEP_TICK_SECS: u64 = 15;
 
 const CHROME_HTML: &str = include_str!("chrome_ui.html");
@@ -47,8 +51,10 @@ enum UserEvent {
     TabTitle { id: u64, title: String },
     TabUrl { id: u64, url: String },
     TabFavicon { id: u64, url: String },
+    TabLoading { id: u64, loading: bool },
+    OpenUrlInNewTab(String),
     TabShortcut(String),
-    InternalAction(String),
+    InternalAction { tab_id: u64, action: String },
     WebSuggestions { seq: u64, items: Vec<String> },
     DownloadStarted { filename: String, url: String, path: String, total_bytes: i64 },
     SleepTick,
@@ -82,6 +88,7 @@ enum ChromeCmd {
     ToggleBookmark,
     ToggleShield,
     ToggleAutoSleep,
+    SetSleepTimeout { secs: u64 },
     ToggleReader,
     ToggleAiPanel,
     OpenInternal { url: String },
@@ -125,7 +132,10 @@ struct UiState {
     has_saved_login: bool,
     shield_enabled: bool,
     auto_sleep_enabled: bool,
+    sleep_timeout_secs: u64,
     ai_panel_open: bool,
+    active_loading: bool,
+    ram_mb: u64,
     blocked_count: u64,
     bookmarks: Vec<Bookmark>,
     history: Vec<HistoryEntry>,
@@ -148,6 +158,8 @@ struct Tab {
     title: String,
     favicon: String,
     pinned: bool,
+    loading: bool,
+    suspended: bool,
     group_id: Option<u64>,
     last_active: Instant,
     webview: Option<WebView>, // None == Sleeping Tab
@@ -171,12 +183,14 @@ struct BrowserState {
     zoom_pct: i32,
     is_private: bool,
     auto_sleep_enabled: bool,
+    sleep_timeout_secs: u64,
     ai_panel_open: bool,
+    ai_suspended: bool,
     ai_webview: Option<WebView>,
     status: String,
     popup_kind: String, // "" | "menu" | "group" | "extensions" | "suggestions"
     popup_group_id: Option<u64>,
-    suggest_seq: u64,
+    suggest_seq: Arc<AtomicU64>,
     local_suggestions: Vec<Suggestion>,
     suggestions: Vec<Suggestion>,
 }
@@ -264,6 +278,22 @@ fn escape_html(s: &str) -> String {
         .replace('"', "&quot;")
 }
 
+/// Escapes characters that could break out of an inline HTML `<script>` block.
+fn escape_json_for_script(json: &str) -> String {
+    json.replace('<', "\\u003c")
+        .replace('>', "\\u003e")
+        .replace('&', "\\u0026")
+}
+
+/// Generates an unguessable per-tab token seeded by OS entropy via std's RandomState.
+fn generate_ipc_token(tab_id: u64) -> String {
+    let mut h1 = RandomState::new().build_hasher();
+    h1.write_u64(tab_id);
+    let mut h2 = RandomState::new().build_hasher();
+    h2.write_u64(tab_id ^ 0x9e37_79b9_7f4a_7c15);
+    format!("{:016x}{:016x}", h1.finish(), h2.finish())
+}
+
 /// Top Chrome Bar spans full window width at y = 0..CHROME_HEIGHT. Never overlaps Sidebar or Tab.
 fn chrome_rect(window: &Window) -> Rect {
     let scale = window.scale_factor();
@@ -309,12 +339,22 @@ fn http_to_internal(url: &str) -> String {
     }
 }
 
+fn ai_panel_width(window: &Window) -> f64 {
+    let scale = window.scale_factor();
+    let size = window.inner_size().to_logical::<f64>(scale);
+    AI_PANEL_W.min((size.width * 0.45).max(260.0))
+}
+
 /// Active Tab sits strictly between Sidebar (left) and optional AI Panel (right), below Chrome Bar.
 fn tab_rect(window: &Window, state: &BrowserState) -> Rect {
     let scale = window.scale_factor();
     let size = window.inner_size().to_logical::<f64>(scale);
     let left = state.sidebar_width();
-    let right_panel = if state.ai_panel_open { AI_PANEL_W } else { 0.0 };
+    let right_panel = if state.ai_panel_open {
+        ai_panel_width(window)
+    } else {
+        0.0
+    };
     Rect {
         position: WryPos::new(left, CHROME_HEIGHT).into(),
         size: WrySize::new(
@@ -329,7 +369,7 @@ fn tab_rect(window: &Window, state: &BrowserState) -> Rect {
 fn ai_panel_rect(window: &Window) -> Rect {
     let scale = window.scale_factor();
     let size = window.inner_size().to_logical::<f64>(scale);
-    let w = AI_PANEL_W.min((size.width * 0.45).max(260.0));
+    let w = ai_panel_width(window);
     Rect {
         position: WryPos::new((size.width - w).max(0.0), CHROME_HEIGHT).into(),
         size: WrySize::new(w, (size.height - CHROME_HEIGHT).max(1.0)).into(),
@@ -405,8 +445,21 @@ fn sync_layout(
             let is_active = tab.id == active_id;
             let _ = wv.set_visible(is_active);
             if is_active {
+                if tab.suspended {
+                    webview2_hooks::resume_webview(wv);
+                    webview2_hooks::set_low_memory_mode(wv, false);
+                    tab.suspended = false;
+                }
                 let _ = wv.set_bounds(rect);
                 webview2_hooks::set_zoom_factor(wv, zoom);
+            } else if !tab.suspended
+                && !tab.pinned
+                && !tab.loading
+                && !webview2_hooks::is_playing_audio(wv)
+            {
+                webview2_hooks::set_low_memory_mode(wv, true);
+                webview2_hooks::suspend_webview(wv);
+                tab.suspended = true;
             }
         }
     }
@@ -414,7 +467,16 @@ fn sync_layout(
     if let Some(ai_wv) = &state.ai_webview {
         let _ = ai_wv.set_visible(state.ai_panel_open);
         if state.ai_panel_open {
+            if state.ai_suspended {
+                webview2_hooks::resume_webview(ai_wv);
+                webview2_hooks::set_low_memory_mode(ai_wv, false);
+                state.ai_suspended = false;
+            }
             let _ = ai_wv.set_bounds(ai_panel_rect(window));
+        } else if !state.ai_suspended {
+            webview2_hooks::set_low_memory_mode(ai_wv, true);
+            webview2_hooks::suspend_webview(ai_wv);
+            state.ai_suspended = true;
         }
     }
 
@@ -443,11 +505,12 @@ fn spawn_tab_webview(
     let proxy_ipc = proxy.clone();
     let shield_nav = shield.clone();
     let shield_ipc = shield.clone();
-    let init_script = page_scripts::build_tab_init_script(shield.is_enabled());
+    let ipc_token = generate_ipc_token(tab_id);
+    let init_script = page_scripts::build_tab_init_script(shield.is_enabled(), &ipc_token);
 
     let shield_proto = shield.clone();
     let builder = WebViewBuilder::with_web_context(web_context)
-        .with_autoplay(true)
+        .with_additional_browser_args(webview2_hooks::BRAVO_WEBVIEW_ARGS)
         .with_bounds(rect)
         .with_initialization_script(&init_script)
         .with_custom_protocol("bravo".into(), move |_wv_id, req| {
@@ -465,13 +528,19 @@ fn spawn_tab_webview(
                     .unwrap_or_else(|_| (Vec::new(), "crimson".to_string()));
                 let json = serde_json::to_string(&downloads).unwrap_or_else(|_| "[]".to_string());
                 DOWNLOADS_HTML
-                    .replace("{{DOWNLOADS_JSON}}", &json)
+                    .replace("{{DOWNLOADS_JSON}}", &escape_json_for_script(&json))
                     .replace("{{ACCENT}}", accent_hex(&accent))
             } else if path == "/extensions" {
-                let (accent, auto_sleep) = profile
+                let (accent, auto_sleep, sleep_mins) = profile
                     .lock()
-                    .map(|p| (p.accent_color(), p.auto_sleep_enabled()))
-                    .unwrap_or_else(|_| ("crimson".to_string(), true));
+                    .map(|p| {
+                        (
+                            p.accent_color(),
+                            p.auto_sleep_enabled(),
+                            (p.sleep_timeout_secs() / 60).max(1),
+                        )
+                    })
+                    .unwrap_or_else(|_| ("crimson".to_string(), true, 5));
                 EXTENSIONS_HTML
                     .replace("{{ACCENT}}", accent_hex(&accent))
                     .replace(
@@ -482,6 +551,7 @@ fn spawn_tab_webview(
                         "{{AUTO_SLEEP_ENABLED}}",
                         if auto_sleep { "true" } else { "false" },
                     )
+                    .replace("{{SLEEP_MINUTES}}", &sleep_mins.to_string())
             } else {
                 let (bms, accent, is_private) = profile
                     .lock()
@@ -510,8 +580,12 @@ fn spawn_tab_webview(
         })
         .with_ipc_handler(move |req| {
             let body = req.body();
-            if let Some(action) = body.strip_prefix("shortcut:") {
-                let _ = proxy_ipc.send_event(UserEvent::TabShortcut(action.to_string()));
+            if let Some(rest) = body.strip_prefix("shortcut:") {
+                if let Some((tok, action)) = rest.split_once(':') {
+                    if tok == ipc_token {
+                        let _ = proxy_ipc.send_event(UserEvent::TabShortcut(action.to_string()));
+                    }
+                }
             } else if body == "shield:yt_blocked" {
                 shield_ipc.record_blocked();
                 let _ = proxy_ipc.send_event(UserEvent::ShieldBlocked);
@@ -527,7 +601,10 @@ fn spawn_tab_webview(
                     });
                 }
             } else if let Some(action) = body.strip_prefix("internal:") {
-                let _ = proxy_ipc.send_event(UserEvent::InternalAction(action.to_string()));
+                let _ = proxy_ipc.send_event(UserEvent::InternalAction {
+                    tab_id,
+                    action: action.to_string(),
+                });
             }
         });
 
@@ -538,9 +615,28 @@ fn spawn_tab_webview(
         .build_as_child(window)
         .map_err(|e| format!("failed to create tab webview: {e}"))?;
     webview2_hooks::attach_shield_hook(&webview, shield, proxy.clone());
-    webview2_hooks::attach_download_hook(&webview, proxy);
+    webview2_hooks::attach_download_hook(&webview, proxy.clone());
+    webview2_hooks::attach_new_window_hook(&webview, proxy.clone());
+    webview2_hooks::attach_source_changed_hook(&webview, tab_id, proxy.clone());
+    webview2_hooks::attach_loading_hooks(&webview, tab_id, proxy);
     webview2_hooks::set_zoom_factor(&webview, (zoom_pct as f64) / 100.0);
     Ok(webview)
+}
+
+fn sync_extensions_tabs(state: &BrowserState, shield: &Shield) {
+    let js = format!(
+        "window.__bravoExtensionsSync && window.__bravoExtensionsSync({}, {}, {});",
+        if shield.is_enabled() { "true" } else { "false" },
+        if state.auto_sleep_enabled { "true" } else { "false" },
+        (state.sleep_timeout_secs / 60).max(1)
+    );
+    for tab in &state.tabs {
+        if tab.url == EXTENSIONS_URL {
+            if let Some(wv) = &tab.webview {
+                let _ = wv.evaluate_script(&js);
+            }
+        }
+    }
 }
 
 fn push_shield_count_only(chrome: &WebView, sidebar: &WebView, shield: &Shield) {
@@ -586,6 +682,12 @@ fn push_ui_state(
 
     let sleeping_count = state.tabs.iter().filter(|t| t.is_sleeping()).count();
     let active_count = state.tabs.len().saturating_sub(sleeping_count);
+    let active_loading = state.active_tab().map(|t| t.loading).unwrap_or(false);
+    let ram_mb = if state.sidebar_visible && state.sidebar_panel == "gx" {
+        webview2_hooks::measure_bravo_ram_mb()
+    } else {
+        0
+    };
 
     let ui = UiState {
         tabs: state
@@ -608,7 +710,10 @@ fn push_ui_state(
         has_saved_login,
         shield_enabled: shield.is_enabled(),
         auto_sleep_enabled: state.auto_sleep_enabled,
+        sleep_timeout_secs: state.sleep_timeout_secs,
         ai_panel_open: state.ai_panel_open,
+        active_loading,
+        ram_mb,
         blocked_count: shield.blocked_count(),
         bookmarks,
         history,
@@ -628,7 +733,9 @@ fn push_ui_state(
     if let Ok(json) = serde_json::to_string(&ui) {
         let js = format!("window.__bravoRender && window.__bravoRender({json});");
         let _ = chrome.evaluate_script(&js);
-        let _ = sidebar.evaluate_script(&js);
+        if state.sidebar_visible {
+            let _ = sidebar.evaluate_script(&js);
+        }
         let _ = popup.evaluate_script(&js);
     }
 }
@@ -644,6 +751,7 @@ fn spawn_bravo_process(private: bool) {
 }
 
 fn main() {
+    webview2_hooks::cleanup_stale_private_dirs();
     let is_private = std::env::args().any(|a| a == "--private");
     let profile = if is_private {
         Profile::open_private().expect("failed to open private Bravo Profile")
@@ -673,6 +781,7 @@ fn main() {
     let webview_data_dir = profile.webview_data_dir.clone();
     let sidebar_visible = profile.sidebar_visible();
     let auto_sleep_enabled = profile.auto_sleep_enabled();
+    let sleep_timeout_secs = profile.sleep_timeout_secs();
     let accent = profile.accent_color();
     let restored_session = if is_private {
         Vec::new()
@@ -732,25 +841,26 @@ fn main() {
         zoom_pct: 100,
         is_private,
         auto_sleep_enabled,
+        sleep_timeout_secs,
         ai_panel_open: false,
+        ai_suspended: false,
         ai_webview: None,
         status: initial_status,
         popup_kind: String::new(),
         popup_group_id: None,
-        suggest_seq: 0,
+        suggest_seq: Arc::new(AtomicU64::new(0)),
         local_suggestions: Vec::new(),
         suggestions: Vec::new(),
     };
 
-    // IMPORTANT: with_autoplay(true) on the first WebView boots WebView2 with
-    // --autoplay-policy=no-user-gesture-required so YouTube plays immediately.
+    // BRAVO_WEBVIEW_ARGS sets --autoplay-policy=no-user-gesture-required + --process-per-site.
     let chrome_html = CHROME_HTML.replace(
         "{{LOGO_DATA_URI}}",
         &format!("data:image/png;base64,{}", BRAVO_LOGO_B64.trim()),
     );
     let chrome_proxy = proxy.clone();
     let chrome = WebViewBuilder::with_web_context(&mut web_context)
-        .with_autoplay(true)
+        .with_additional_browser_args(webview2_hooks::BRAVO_WEBVIEW_ARGS)
         .with_bounds(chrome_rect(&window))
         .with_html(&chrome_html)
         .with_ipc_handler(move |req| {
@@ -760,10 +870,11 @@ fn main() {
         })
         .build_as_child(&window)
         .expect("failed to create Chrome Bar webview");
+    webview2_hooks::set_low_memory_mode(&chrome, true);
 
     let sidebar_proxy = proxy.clone();
     let sidebar = WebViewBuilder::with_web_context(&mut web_context)
-        .with_autoplay(true)
+        .with_additional_browser_args(webview2_hooks::BRAVO_WEBVIEW_ARGS)
         .with_bounds(sidebar_rect(&window, &state))
         .with_html(SIDEBAR_HTML)
         .with_ipc_handler(move |req| {
@@ -773,10 +884,11 @@ fn main() {
         })
         .build_as_child(&window)
         .expect("failed to create Sidebar Rail webview");
+    webview2_hooks::set_low_memory_mode(&sidebar, true);
 
     let popup_proxy = proxy.clone();
     let popup = WebViewBuilder::with_web_context(&mut web_context)
-        .with_autoplay(true)
+        .with_additional_browser_args(webview2_hooks::BRAVO_WEBVIEW_ARGS)
         .with_visible(false)
         .with_bounds(popup_rect(&window, &state))
         .with_html(POPUP_HTML)
@@ -787,6 +899,7 @@ fn main() {
         })
         .build_as_child(&window)
         .expect("failed to create Popup webview");
+    webview2_hooks::set_low_memory_mode(&popup, true);
 
     let init_tab_rect = tab_rect(&window, &state);
     if restored_session.is_empty() {
@@ -811,6 +924,8 @@ fn main() {
             title: "New Tab".to_string(),
             favicon: String::new(),
             pinned: false,
+            loading: false,
+            suspended: false,
             group_id: None,
             last_active: Instant::now(),
             webview: wv,
@@ -829,6 +944,8 @@ fn main() {
                 title: saved.title,
                 favicon: String::new(),
                 pinned: saved.pinned,
+                loading: false,
+                suspended: false,
                 group_id: saved.group_id,
                 last_active: Instant::now(),
                 webview: None,
@@ -855,34 +972,47 @@ fn main() {
     }
 
     sync_layout(&window, &chrome, &sidebar, &popup, &mut state);
+    let mut ui_views = Some((chrome, sidebar, popup));
 
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
 
         match event {
             Event::WindowEvent {
-                event: WindowEvent::Resized(_),
-                ..
-            } => {
-                sync_layout(&window, &chrome, &sidebar, &popup, &mut state);
-            }
-
-            Event::WindowEvent {
                 event: WindowEvent::CloseRequested,
                 ..
             } => {
-                save_and_cleanup(&state, &profile, &webview_data_dir);
+                save_and_cleanup(&mut state, &profile, &webview_data_dir, &mut ui_views);
                 *control_flow = ControlFlow::Exit;
+                return;
+            }
+
+            Event::UserEvent(UserEvent::ExitRequested) => {
+                save_and_cleanup(&mut state, &profile, &webview_data_dir, &mut ui_views);
+                *control_flow = ControlFlow::Exit;
+                return;
+            }
+
+            _ => {}
+        }
+
+        let Some((chrome, sidebar, popup)) = ui_views.as_ref() else {
+            return;
+        };
+
+        match event {
+            Event::WindowEvent {
+                event: WindowEvent::Resized(_),
+                ..
+            } => {
+                sync_layout(&window, chrome, sidebar, popup, &mut state);
             }
 
             Event::UserEvent(user_event) => match user_event {
-                UserEvent::ExitRequested => {
-                    save_and_cleanup(&state, &profile, &webview_data_dir);
-                    *control_flow = ControlFlow::Exit;
-                }
+                UserEvent::ExitRequested => {}
 
                 UserEvent::ShieldBlocked => {
-                    push_shield_count_only(&chrome, &sidebar, &shield);
+                    push_shield_count_only(chrome, sidebar, &shield);
                 }
 
                 UserEvent::TabTitle { id, title } => {
@@ -896,21 +1026,29 @@ fn main() {
                             p.record_visit(&tab.url, &tab.title);
                         }
                     }
-                    push_ui_state(&chrome, &sidebar, &popup, &state, &profile, &shield);
+                    push_ui_state(chrome, sidebar, popup, &state, &profile, &shield);
                 }
 
                 UserEvent::TabUrl { id, url } => {
                     let display_url = http_to_internal(&url);
+                    let mut changed = false;
                     if let Some(tab) = state.tabs.iter_mut().find(|t| t.id == id) {
-                        if extract_host(&tab.url) != extract_host(&display_url) {
-                            tab.favicon.clear();
+                        if tab.url != display_url {
+                            if extract_host(&tab.url) != extract_host(&display_url) {
+                                tab.favicon.clear();
+                            }
+                            tab.url = display_url;
+                            changed = true;
                         }
-                        tab.url = display_url;
-                        if let Ok(p) = profile.lock() {
-                            p.record_visit(&tab.url, &tab.title);
+                        if changed {
+                            if let Ok(p) = profile.lock() {
+                                p.record_visit(&tab.url, &tab.title);
+                            }
                         }
                     }
-                    push_ui_state(&chrome, &sidebar, &popup, &state, &profile, &shield);
+                    if changed {
+                        push_ui_state(chrome, sidebar, popup, &state, &profile, &shield);
+                    }
                 }
 
                 UserEvent::TabFavicon { id, url } => {
@@ -922,12 +1060,73 @@ fn main() {
                         }
                     }
                     if changed {
-                        push_ui_state(&chrome, &sidebar, &popup, &state, &profile, &shield);
+                        push_ui_state(chrome, sidebar, popup, &state, &profile, &shield);
                     }
                 }
 
+                UserEvent::TabLoading { id, loading } => {
+                    let active_id = state.active_id;
+                    if let Some(tab) = state.tabs.iter_mut().find(|t| t.id == id) {
+                        tab.loading = loading;
+                        if !loading && id != active_id && !tab.pinned && !tab.suspended {
+                            if let Some(wv) = &tab.webview {
+                                if !webview2_hooks::is_playing_audio(wv) {
+                                    webview2_hooks::set_low_memory_mode(wv, true);
+                                    webview2_hooks::suspend_webview(wv);
+                                    tab.suspended = true;
+                                }
+                            }
+                        }
+                    }
+                    if id == active_id {
+                        let _ = chrome.evaluate_script(&format!(
+                            "window.__bravoLoading && window.__bravoLoading({});",
+                            if loading { "true" } else { "false" }
+                        ));
+                    }
+                }
+
+                UserEvent::OpenUrlInNewTab(raw_url) => {
+                    let clean_url = strip_tracking_params(&raw_url);
+                    if let Some(prev) = state.active_tab_mut() {
+                        prev.last_active = Instant::now();
+                    }
+                    let id = state.next_id;
+                    state.next_id += 1;
+                    state.active_id = id;
+                    let rect = tab_rect(&window, &state);
+                    let wv = spawn_tab_webview(
+                        &window,
+                        &mut web_context,
+                        id,
+                        &clean_url,
+                        rect,
+                        state.zoom_pct,
+                        shield.clone(),
+                        profile.clone(),
+                        proxy.clone(),
+                    )
+                    .ok();
+                    let title = extract_host(&clean_url).unwrap_or_else(|| "Loading...".to_string());
+                    let is_loading = wv.is_some();
+                    state.tabs.push(Tab {
+                        id,
+                        url: clean_url,
+                        title,
+                        favicon: String::new(),
+                        pinned: false,
+                        loading: is_loading,
+                        suspended: false,
+                        group_id: None,
+                        last_active: Instant::now(),
+                        webview: wv,
+                    });
+                    sync_layout(&window, chrome, sidebar, popup, &mut state);
+                    push_ui_state(chrome, sidebar, popup, &state, &profile, &shield);
+                }
+
                 UserEvent::WebSuggestions { seq, items } => {
-                    if seq == state.suggest_seq && !items.is_empty() {
+                    if seq == state.suggest_seq.load(Ordering::Relaxed) && !items.is_empty() {
                         let mut merged = state.local_suggestions.clone();
                         for term in items {
                             if merged.len() >= 8 {
@@ -948,8 +1147,8 @@ fn main() {
                         {
                             state.popup_kind = "suggestions".to_string();
                         }
-                        push_ui_state(&chrome, &sidebar, &popup, &state, &profile, &shield);
-                        sync_layout(&window, &chrome, &sidebar, &popup, &mut state);
+                        push_ui_state(chrome, sidebar, popup, &state, &profile, &shield);
+                        sync_layout(&window, chrome, sidebar, popup, &mut state);
                     }
                 }
 
@@ -963,25 +1162,44 @@ fn main() {
                         p.record_download(&filename, &url, &path, total_bytes);
                     }
                     state.status = format!("Downloading {filename}");
-                    push_ui_state(&chrome, &sidebar, &popup, &state, &profile, &shield);
+                    push_ui_state(chrome, sidebar, popup, &state, &profile, &shield);
                 }
 
-                UserEvent::InternalAction(action) => {
-                    if action == "clear_downloads" {
-                        if let Ok(p) = profile.lock() {
-                            let _ = p.clear_downloads();
+                UserEvent::InternalAction { tab_id, action } => {
+                    let sender_url = state
+                        .tabs
+                        .iter()
+                        .find(|t| t.id == tab_id)
+                        .map(|t| t.url.as_str())
+                        .unwrap_or("");
+                    if sender_url == DOWNLOADS_URL {
+                        if action == "clear_downloads" {
+                            if let Ok(p) = profile.lock() {
+                                let _ = p.clear_downloads();
+                            }
+                            state.status = "Cleared download history".to_string();
+                            push_ui_state(chrome, sidebar, popup, &state, &profile, &shield);
+                        } else if let Some(id_str) = action.strip_prefix("reveal:") {
+                            if let Ok(dl_id) = id_str.parse::<i64>() {
+                                let dl_path = profile
+                                    .lock()
+                                    .ok()
+                                    .and_then(|p| p.get_download_path(dl_id));
+                                if let Some(path) = dl_path {
+                                    if !path.is_empty() {
+                                        let _ = std::process::Command::new("explorer.exe")
+                                            .arg(format!("/select,{path}"))
+                                            .spawn();
+                                    }
+                                }
+                            }
                         }
-                        state.status = "Cleared download history".to_string();
-                        push_ui_state(&chrome, &sidebar, &popup, &state, &profile, &shield);
-                    } else if action == "toggle_shield" {
-                        let _ = proxy.send_event(UserEvent::ChromeCmd(ChromeCmd::ToggleShield));
-                    } else if action == "toggle_auto_sleep" {
-                        let _ = proxy.send_event(UserEvent::ChromeCmd(ChromeCmd::ToggleAutoSleep));
-                    } else if let Some(path) = action.strip_prefix("reveal:") {
-                        if !path.is_empty() {
-                            let _ = std::process::Command::new("explorer.exe")
-                                .arg(format!("/select,{path}"))
-                                .spawn();
+                    } else if sender_url == EXTENSIONS_URL {
+                        if action == "toggle_shield" {
+                            let _ = proxy.send_event(UserEvent::ChromeCmd(ChromeCmd::ToggleShield));
+                        } else if action == "toggle_auto_sleep" {
+                            let _ =
+                                proxy.send_event(UserEvent::ChromeCmd(ChromeCmd::ToggleAutoSleep));
                         }
                     }
                 }
@@ -1021,32 +1239,35 @@ fn main() {
                 }
 
                 UserEvent::SleepTick => {
-                    if !state.auto_sleep_enabled {
-                        return;
-                    }
-                    let now = Instant::now();
-                    let active_id = state.active_id;
                     let mut slept = 0;
-                    for tab in &mut state.tabs {
-                        let playing_audio = tab
-                            .webview
-                            .as_ref()
-                            .map(webview2_hooks::is_playing_audio)
-                            .unwrap_or(false);
-                        if tab.id != active_id
-                            && !tab.pinned
-                            && !playing_audio
-                            && tab.webview.is_some()
-                            && now.duration_since(tab.last_active)
-                                >= Duration::from_secs(AUTO_SLEEP_SECS)
-                        {
-                            tab.webview = None;
-                            slept += 1;
+                    if state.auto_sleep_enabled {
+                        let now = Instant::now();
+                        let active_id = state.active_id;
+                        let timeout = Duration::from_secs(state.sleep_timeout_secs);
+                        for tab in &mut state.tabs {
+                            let playing_audio = tab
+                                .webview
+                                .as_ref()
+                                .map(webview2_hooks::is_playing_audio)
+                                .unwrap_or(false);
+                            if tab.id != active_id
+                                && !tab.pinned
+                                && !playing_audio
+                                && tab.webview.is_some()
+                                && now.duration_since(tab.last_active) >= timeout
+                            {
+                                tab.webview = None;
+                                tab.loading = false;
+                                tab.suspended = false;
+                                slept += 1;
+                            }
                         }
                     }
                     if slept > 0 {
                         state.status = format!("Auto-slept {slept} inactive tab(s) to save RAM");
-                        push_ui_state(&chrome, &sidebar, &popup, &state, &profile, &shield);
+                        push_ui_state(chrome, sidebar, popup, &state, &profile, &shield);
+                    } else if state.sidebar_visible && state.sidebar_panel == "gx" {
+                        push_ui_state(chrome, sidebar, popup, &state, &profile, &shield);
                     }
                 }
 
@@ -1054,9 +1275,9 @@ fn main() {
                     handle_chrome_cmd(
                         cmd,
                         &window,
-                        &chrome,
-                        &sidebar,
-                        &popup,
+                        chrome,
+                        sidebar,
+                        popup,
                         &mut web_context,
                         &mut state,
                         &profile,
@@ -1072,12 +1293,22 @@ fn main() {
 }
 
 fn save_and_cleanup(
-    state: &BrowserState,
+    state: &mut BrowserState,
     profile: &Arc<Mutex<Profile>>,
     data_dir: &std::path::Path,
+    ui_views: &mut Option<(WebView, WebView, WebView)>,
 ) {
     if state.is_private {
-        let _ = std::fs::remove_dir_all(data_dir);
+        // Drop all WebViews before removing the temp profile dir so Windows releases file locks.
+        state.tabs.clear();
+        state.ai_webview = None;
+        let _ = ui_views.take();
+        for _ in 0..3 {
+            if std::fs::remove_dir_all(data_dir).is_ok() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
         return;
     }
     let saved: Vec<SavedTab> = state
@@ -1195,8 +1426,7 @@ fn handle_chrome_cmd(
         }
 
         ChromeCmd::Suggest { query } => {
-            state.suggest_seq = state.suggest_seq.wrapping_add(1);
-            let seq = state.suggest_seq;
+            let seq = state.suggest_seq.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
             let trimmed = query.trim().to_string();
             let local = if trimmed.is_empty() {
                 profile
@@ -1221,11 +1451,16 @@ fn handle_chrome_cmd(
             push_ui_state(chrome, sidebar, popup, state, profile, shield);
             sync_layout(window, chrome, sidebar, popup, state);
 
-            if !trimmed.is_empty() && !trimmed.contains("://") {
+            if !state.is_private && !trimmed.is_empty() && !trimmed.contains("://") {
                 let bg_proxy = proxy.clone();
+                let seq_ref = state.suggest_seq.clone();
                 std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_millis(120));
+                    if seq_ref.load(Ordering::Relaxed) != seq {
+                        return;
+                    }
                     let web_items = suggest::fetch_web_suggestions(&trimmed, 6);
-                    if !web_items.is_empty() {
+                    if !web_items.is_empty() && seq_ref.load(Ordering::Relaxed) == seq {
                         let _ = bg_proxy.send_event(UserEvent::WebSuggestions {
                             seq,
                             items: web_items,
@@ -1280,6 +1515,8 @@ fn handle_chrome_cmd(
                 title: "New Tab".to_string(),
                 favicon: String::new(),
                 pinned: false,
+                loading: false,
+                suspended: false,
                 group_id: None,
                 last_active: Instant::now(),
                 webview: wv,
@@ -1423,8 +1660,19 @@ fn handle_chrome_cmd(
             let active_id = state.active_id;
             let mut slept = 0;
             for tab in &mut state.tabs {
-                if tab.id != active_id && !tab.pinned && tab.webview.is_some() {
+                let playing_audio = tab
+                    .webview
+                    .as_ref()
+                    .map(webview2_hooks::is_playing_audio)
+                    .unwrap_or(false);
+                if tab.id != active_id
+                    && !tab.pinned
+                    && !playing_audio
+                    && tab.webview.is_some()
+                {
                     tab.webview = None;
+                    tab.loading = false;
+                    tab.suspended = false;
                     slept += 1;
                 }
             }
@@ -1498,6 +1746,8 @@ fn handle_chrome_cmd(
             for tab in &mut state.tabs {
                 if tab.group_id == Some(id) && tab.id != active_id && tab.webview.is_some() {
                     tab.webview = None;
+                    tab.loading = false;
+                    tab.suspended = false;
                     slept += 1;
                 }
             }
@@ -1525,13 +1775,29 @@ fn handle_chrome_cmd(
         ChromeCmd::Navigate { input } => {
             state.popup_kind.clear();
             state.popup_group_id = None;
-            state.suggest_seq = state.suggest_seq.wrapping_add(1);
+            state.suggest_seq.fetch_add(1, Ordering::Relaxed);
             let resolved = resolve_input(&input);
             let target_url = internal_to_http(&resolved);
+            let rect = tab_rect(window, state);
+            let zoom = state.zoom_pct;
             if let Some(tab) = state.active_tab_mut() {
-                tab.url = resolved;
+                tab.url = resolved.clone();
                 if let Some(wv) = &tab.webview {
                     let _ = wv.load_url(&target_url);
+                } else {
+                    tab.webview = spawn_tab_webview(
+                        window,
+                        web_context,
+                        tab.id,
+                        &resolved,
+                        rect,
+                        zoom,
+                        shield.clone(),
+                        profile.clone(),
+                        proxy.clone(),
+                    )
+                    .ok();
+                    tab.suspended = false;
                 }
             }
             sync_layout(window, chrome, sidebar, popup, state);
@@ -1587,6 +1853,8 @@ fn handle_chrome_cmd(
                 title: title.to_string(),
                 favicon: String::new(),
                 pinned: false,
+                loading: false,
+                suspended: false,
                 group_id: None,
                 last_active: Instant::now(),
                 webview: wv,
@@ -1605,6 +1873,18 @@ fn handle_chrome_cmd(
             } else {
                 "Auto Tab Sleeper paused".to_string()
             };
+            sync_extensions_tabs(state, shield);
+            push_ui_state(chrome, sidebar, popup, state, profile, shield);
+        }
+
+        ChromeCmd::SetSleepTimeout { secs } => {
+            let clamped = secs.clamp(60, 3600);
+            state.sleep_timeout_secs = clamped;
+            if let Ok(p) = profile.lock() {
+                p.set_sleep_timeout_secs(clamped);
+            }
+            state.status = format!("Auto-sleep set to {} min", clamped / 60);
+            sync_extensions_tabs(state, shield);
             push_ui_state(chrome, sidebar, popup, state, profile, shield);
         }
 
@@ -1615,12 +1895,13 @@ fn handle_chrome_cmd(
             if state.ai_panel_open && state.ai_webview.is_none() {
                 let rect = ai_panel_rect(window);
                 let wv = WebViewBuilder::with_web_context(web_context)
-                    .with_autoplay(true)
+                    .with_additional_browser_args(webview2_hooks::BRAVO_WEBVIEW_ARGS)
                     .with_bounds(rect)
                     .with_url("https://gemini.google.com/")
                     .build_as_child(window)
                     .ok();
                 state.ai_webview = wv;
+                state.ai_suspended = false;
             }
             sync_layout(window, chrome, sidebar, popup, state);
             push_ui_state(chrome, sidebar, popup, state, profile, shield);
@@ -1681,6 +1962,7 @@ fn handle_chrome_cmd(
             } else {
                 "Shield paused".to_string()
             };
+            sync_extensions_tabs(state, shield);
             push_ui_state(chrome, sidebar, popup, state, profile, shield);
         }
 
@@ -1844,5 +2126,30 @@ fn handle_chrome_cmd(
         ChromeCmd::ExitApp => {
             let _ = proxy.send_event(UserEvent::ExitRequested);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn escapes_script_breakout_in_json() {
+        let raw = r#"[{"url":"https://x.test/</script><img src=x onerror=alert(1)>"}]"#;
+        let safe = escape_json_for_script(raw);
+        assert!(!safe.contains("</script>"));
+        assert!(!safe.contains('<'));
+        assert!(!safe.contains('>'));
+    }
+
+    #[test]
+    fn maps_internal_urls_roundtrip() {
+        for url in [NEWTAB_URL, DOWNLOADS_URL, EXTENSIONS_URL] {
+            assert_eq!(http_to_internal(&internal_to_http(url)), url);
+        }
+        assert_eq!(
+            http_to_internal("https://example.com/test"),
+            "https://example.com/test"
+        );
     }
 }

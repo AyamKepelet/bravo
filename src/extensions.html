@@ -132,6 +132,7 @@
   const state = {
     shield: {{SHIELD_ENABLED}},
     autoSleep: {{AUTO_SLEEP_ENABLED}},
+    sleepMinutes: {{SLEEP_MINUTES}},
   };
   const modules = [
     {
@@ -148,7 +149,7 @@
       id: 'sleeper',
       name: 'Auto Tab Sleeper',
       ver: '1.0',
-      desc: 'Unloads inactive unpinned tabs without audio after 5 minutes to cut WebView2 RAM usage.',
+      desc: () => `Unloads inactive unpinned tabs without audio after ${state.sleepMinutes} min to cut WebView2 RAM usage.`,
       icon: '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>',
       toggleable: true,
       get: () => state.autoSleep,
@@ -179,10 +180,14 @@
   function render() {
     const q = qEl.value.trim().toLowerCase();
     grid.innerHTML = '';
-    modules.filter((m) => !q || m.name.toLowerCase().includes(q) || m.desc.toLowerCase().includes(q)).forEach((m) => {
+    modules.filter((m) => {
+      const desc = typeof m.desc === 'function' ? m.desc() : m.desc;
+      return !q || m.name.toLowerCase().includes(q) || desc.toLowerCase().includes(q);
+    }).forEach((m) => {
+      const desc = typeof m.desc === 'function' ? m.desc() : m.desc;
       const card = document.createElement('div');
       card.className = 'card';
-      card.innerHTML = `<div class="card-top"><div class="mod-ic"><svg viewBox="0 0 24 24">${m.icon}</svg></div><div><div class="mod-title">${m.name}<span class="mod-ver">${m.ver}</span></div><div class="mod-desc">${m.desc}</div></div></div>` +
+      card.innerHTML = `<div class="card-top"><div class="mod-ic"><svg viewBox="0 0 24 24">${m.icon}</svg></div><div><div class="mod-title">${m.name}<span class="mod-ver">${m.ver}</span></div><div class="mod-desc">${desc}</div></div></div>` +
         `<div class="card-foot"><span class="tag">${m.toggleable ? 'Native Rust module' : 'Always ready'}</span><button type="button" class="switch ${m.get() ? 'on' : ''}" aria-label="Toggle ${m.name}"></button></div>`;
       const sw = card.querySelector('.switch');
       if (m.toggleable) {
@@ -203,6 +208,13 @@
   const viewKeys = document.getElementById('view-keys');
   tabExt.onclick = () => { tabExt.classList.add('active'); tabKeys.classList.remove('active'); viewExt.classList.remove('hidden'); viewKeys.classList.add('hidden'); };
   tabKeys.onclick = () => { tabKeys.classList.add('active'); tabExt.classList.remove('active'); viewKeys.classList.remove('hidden'); viewExt.classList.add('hidden'); };
+
+  window.__bravoExtensionsSync = function(shieldOn, sleepOn, sleepMins) {
+    state.shield = Boolean(shieldOn);
+    state.autoSleep = Boolean(sleepOn);
+    if (sleepMins) state.sleepMinutes = sleepMins;
+    render();
+  };
 
   render();
 </script>

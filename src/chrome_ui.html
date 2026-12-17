@@ -448,6 +448,31 @@
     transition: opacity 200ms ease;
   }
   .toast.show { opacity: 1; }
+  .load-bar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    top: 112px;
+    height: 2px;
+    background: transparent;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  .load-bar.active::after {
+    content: "";
+    display: block;
+    width: 38%;
+    height: 100%;
+    background: var(--accent);
+    animation: bravo-load 1.1s ease-in-out infinite;
+  }
+  @keyframes bravo-load {
+    0% { transform: translateX(-100%); }
+    100% { transform: translateX(360%); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .load-bar.active::after { width: 100%; animation: none; opacity: 0.7; }
+  }
 </style>
 </head>
 <body>
@@ -507,6 +532,7 @@
 
     <div class="bm-row" id="bookmarks" aria-label="Bookmarks bar"></div>
   </header>
+  <div class="load-bar" id="load-bar" aria-hidden="true"></div>
 
 <script>
   const send = (msg) => window.ipc.postMessage(JSON.stringify(msg));
@@ -702,6 +728,11 @@
     return el;
   }
 
+  window.__bravoLoading = function(loading) {
+    const bar = document.getElementById('load-bar');
+    if (bar) bar.classList.toggle('active', Boolean(loading));
+  };
+
   window.__bravoShieldCount = function(count, enabled) {
     shieldCountEl.textContent = enabled ? String(count) : 'Off';
     shieldBtn.classList.toggle('off', !enabled);
@@ -780,6 +811,7 @@
     starBtn.classList.toggle('star-on', state.bookmarked);
     fillBtn.classList.toggle('hidden', !state.has_saved_login);
     window.__bravoShieldCount(state.blocked_count, state.shield_enabled);
+    window.__bravoLoading(state.active_loading);
 
     bmEl.innerHTML = '';
     if (state.is_private) {

@@ -124,6 +124,17 @@
   .filter-input:focus { border-color: var(--accent); outline: none; }
 
   .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .ram-card {
+    background: var(--bg); border: 1px solid var(--border); border-radius: 9px; padding: 11px;
+    display: flex; align-items: baseline; justify-content: space-between;
+  }
+  .ram-val { font-size: 20px; font-weight: 800; color: var(--text); }
+  .preset-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .preset-btn {
+    border: 1px solid var(--border-strong); background: var(--bg); color: var(--muted);
+    padding: 6px 0; border-radius: 7px; font-size: 12px; font-weight: 700;
+  }
+  .preset-btn.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
   .stat-card {
     background: var(--bg); border: 1px solid var(--border); border-radius: 9px; padding: 11px;
   }
@@ -203,6 +214,7 @@
 
   let cachedState = null;
   let searchFilter = '';
+  let renderedPanel = '';
 
   document.querySelectorAll('.rail-btn').forEach((btn) => {
     btn.onclick = () => {
@@ -220,18 +232,55 @@
     if (el) el.textContent = String(count);
   };
 
+  function renderBookmarkList(state) {
+    const listEl = document.getElementById('bm-list');
+    if (!listEl || !state) return;
+    listEl.innerHTML = '';
+    const items = state.bookmarks.filter((b) =>
+      !searchFilter || (b.title || '').toLowerCase().includes(searchFilter) || b.url.toLowerCase().includes(searchFilter)
+    );
+    if (!items.length) {
+      listEl.innerHTML = '<div class="hint">No matching bookmarks.</div>';
+      return;
+    }
+    items.forEach((b) => {
+      const el = document.createElement('button');
+      el.type = 'button';
+      el.className = 'list-item';
+      el.innerHTML = '<span class="it-title"></span><span class="it-sub"></span>';
+      el.querySelector('.it-title').textContent = b.title || b.url;
+      el.querySelector('.it-sub').textContent = b.url;
+      el.onclick = () => send({ cmd: 'navigate', input: b.url });
+      listEl.appendChild(el);
+    });
+  }
+
   function renderPanel(state) {
     const p = state.sidebar_panel;
     panelEl.classList.toggle('open', Boolean(p));
-    if (!p) return;
+    if (!p) {
+      renderedPanel = '';
+      return;
+    }
 
+    if (p === 'bookmarks' && renderedPanel === 'bookmarks' && document.getElementById('bm-list')) {
+      renderBookmarkList(state);
+      return;
+    }
+
+    renderedPanel = p;
     bodyEl.innerHTML = '';
 
     if (p === 'gx') {
       titleEl.textContent = 'RAM Saver';
       const total = Math.max(1, state.active_count + state.sleeping_count);
       const savedPct = Math.round((state.sleeping_count / total) * 100);
+      const secs = state.sleep_timeout_secs || 300;
       bodyEl.innerHTML = `
+        <div class="ram-card">
+          <span class="stat-lbl">Live Bravo + WebView2 RAM</span>
+          <span class="ram-val">${state.ram_mb ? state.ram_mb + ' MB' : '...'}</span>
+        </div>
         <div class="stat-grid">
           <div class="stat-card"><div class="stat-num">${state.active_count}</div><div class="stat-lbl">Loaded Tabs</div></div>
           <div class="stat-card"><div class="stat-num">${state.sleeping_count}</div><div class="stat-lbl">Sleeping Tabs</div></div>
@@ -240,10 +289,19 @@
           <div class="meter-head"><span>RAM Saver Efficiency</span><span>${savedPct}% asleep</span></div>
           <div class="meter-track"><div class="meter-fill" style="width:${savedPct}%"></div></div>
         </div>
+        <div class="stat-lbl">Auto-sleep inactive tabs after</div>
+        <div class="preset-row">
+          <button type="button" class="preset-btn ${secs === 60 ? 'active' : ''}" data-secs="60">1 min</button>
+          <button type="button" class="preset-btn ${secs === 300 ? 'active' : ''}" data-secs="300">5 min</button>
+          <button type="button" class="preset-btn ${secs === 900 ? 'active' : ''}" data-secs="900">15 min</button>
+        </div>
         <button type="button" class="cta-btn" id="gx-sleep">Sleep All Inactive Tabs</button>
-        <div class="hint">Inactive unpinned tabs without audio automatically sleep after 5 minutes to reclaim WebView2 memory.</div>
+        <div class="hint">Hidden tabs are suspended immediately (0% CPU, low memory) and unloaded after the timer while keeping pinned and audio tabs awake.</div>
       `;
       document.getElementById('gx-sleep').onclick = () => send({ cmd: 'sleep_inactive' });
+      bodyEl.querySelectorAll('.preset-btn').forEach((b) => {
+        b.onclick = () => send({ cmd: 'set_sleep_timeout', secs: Number(b.dataset.secs) });
+      });
       (state.groups || []).forEach((g) => {
         const btn = document.createElement('button');
         btn.type = 'button';
@@ -263,25 +321,12 @@
       inp.className = 'filter-input';
       inp.placeholder = 'Filter bookmarks...';
       inp.value = searchFilter;
-      inp.oninput = () => { searchFilter = inp.value.toLowerCase(); renderPanel(cachedState); };
-      bodyEl.append(imp, inp);
-      const items = state.bookmarks.filter((b) =>
-        !searchFilter || (b.title || '').toLowerCase().includes(searchFilter) || b.url.toLowerCase().includes(searchFilter)
-      );
-      if (!items.length) {
-        bodyEl.insertAdjacentHTML('beforeend', '<div class="hint">No matching bookmarks.</div>');
-      } else {
-        items.forEach((b) => {
-          const el = document.createElement('button');
-          el.type = 'button';
-          el.className = 'list-item';
-          el.innerHTML = '<span class="it-title"></span><span class="it-sub"></span>';
-          el.querySelector('.it-title').textContent = b.title || b.url;
-          el.querySelector('.it-sub').textContent = b.url;
-          el.onclick = () => send({ cmd: 'navigate', input: b.url });
-          bodyEl.appendChild(el);
-        });
-      }
+      inp.oninput = () => { searchFilter = inp.value.toLowerCase(); renderBookmarkList(cachedState); };
+      const listEl = document.createElement('div');
+      listEl.id = 'bm-list';
+      listEl.style.cssText = 'display:flex;flex-direction:column;gap:8px;';
+      bodyEl.append(imp, inp, listEl);
+      renderBookmarkList(state);
     } else if (p === 'history') {
       titleEl.textContent = 'History';
       const clr = document.createElement('button');

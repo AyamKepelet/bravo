@@ -142,7 +142,7 @@
       <h1>Bravo</h1>
       <span class="mode-tag">{{BADGE}}</span>
     </div>
-    <form onsubmit="event.preventDefault(); const q = document.getElementById('q').value.trim(); if (q) location.href = 'https://search.brave.com/search?q=' + encodeURIComponent(q);">
+    <form id="search-form">
       <label for="q">Search with Brave</label>
       <div class="search-wrap">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
@@ -151,5 +151,22 @@
     </form>
     <div class="grid">{{BOOKMARKS}}</div>
   </main>
+  <script>
+    document.getElementById('search-form').addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      const q = document.getElementById('q').value.trim();
+      if (!q) return;
+      if (/^https?:\/\//i.test(q)) {
+        location.href = q;
+        return;
+      }
+      const noSpaces = !/\s/.test(q);
+      const looksLikeHost = q.startsWith('localhost') || q.startsWith('127.0.0.1')
+        || (q.includes('.') && !q.startsWith('.') && !q.endsWith('.'));
+      location.href = (noSpaces && looksLikeHost)
+        ? ('https://' + q)
+        : ('https://search.brave.com/search?q=' + encodeURIComponent(q));
+    });
+  </script>
 </body>
 </html>

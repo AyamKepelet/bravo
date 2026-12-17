@@ -131,6 +131,7 @@ impl Profile {
         self.conn
             .execute_batch(
                 "PRAGMA journal_mode = WAL;
+                 PRAGMA busy_timeout = 5000;
                  CREATE TABLE IF NOT EXISTS bookmarks (
                      url TEXT PRIMARY KEY,
                      title TEXT NOT NULL,
@@ -207,6 +208,18 @@ impl Profile {
 
     pub fn set_auto_sleep_enabled(&self, enabled: bool) {
         let _ = self.set_meta("auto_sleep_enabled", if enabled { "1" } else { "0" });
+    }
+
+    pub fn sleep_timeout_secs(&self) -> u64 {
+        self.get_meta("sleep_timeout_secs")
+            .and_then(|v| v.parse::<u64>().ok())
+            .filter(|&s| (60..=3600).contains(&s))
+            .unwrap_or(300)
+    }
+
+    pub fn set_sleep_timeout_secs(&self, secs: u64) {
+        let clamped = secs.clamp(60, 3600);
+        let _ = self.set_meta("sleep_timeout_secs", &clamped.to_string());
     }
 
     pub fn sidebar_visible(&self) -> bool {
@@ -378,6 +391,16 @@ impl Profile {
             .execute("DELETE FROM downloads", [])
             .map(|_| ())
             .map_err(|e| e.to_string())
+    }
+
+    pub fn get_download_path(&self, id: i64) -> Option<String> {
+        self.conn
+            .query_row(
+                "SELECT path FROM downloads WHERE id = ?1 LIMIT 1",
+                params![id],
+                |r| r.get(0),
+            )
+            .ok()
     }
 
     pub fn recent_suggestions(&self, limit: usize) -> Vec<Suggestion> {
@@ -644,5 +667,11 @@ mod tests {
         assert!(restored[1].active);
         assert_eq!(groups.len(), 1);
         assert_eq!(groups[0].name, "Coding");
+
+        p.record_download("file.zip", "https://example.com/file.zip", "C:\\tmp\\file.zip", 42);
+        let dls = p.list_downloads(5);
+        assert_eq!(dls.len(), 1);
+        assert_eq!(p.get_download_path(dls[0].id).as_deref(), Some("C:\\tmp\\file.zip"));
+        assert_eq!(p.get_download_path(9999), None);
     }
 }
