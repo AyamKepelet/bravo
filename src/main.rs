@@ -52,6 +52,7 @@ enum UserEvent {
     TabUrl { id: u64, url: String },
     TabFavicon { id: u64, url: String },
     TabLoading { id: u64, loading: bool },
+    PageFullscreen { id: u64, fullscreen: bool },
     OpenUrlInNewTab(String),
     TabShortcut(String),
     InternalAction { tab_id: u64, action: String },
@@ -187,6 +188,8 @@ struct BrowserState {
     ai_panel_open: bool,
     ai_suspended: bool,
     ai_webview: Option<WebView>,
+    page_fullscreen: bool,
+    pre_fullscreen_window_fs: bool,
     status: String,
     popup_kind: String, // "" | "menu" | "group" | "extensions" | "suggestions"
     popup_group_id: Option<u64>,
@@ -424,6 +427,30 @@ fn popup_rect(window: &Window, state: &BrowserState) -> Rect {
     }
 }
 
+fn full_window_rect(window: &Window) -> Rect {
+    let scale = window.scale_factor();
+    let size = window.inner_size().to_logical::<f64>(scale);
+    Rect {
+        position: WryPos::new(0.0, 0.0).into(),
+        size: WrySize::new(size.width.max(1.0), size.height.max(1.0)).into(),
+    }
+}
+
+fn exit_page_fullscreen(window: &Window, state: &mut BrowserState) {
+    if !state.page_fullscreen {
+        return;
+    }
+    state.page_fullscreen = false;
+    if let Some(wv) = state.active_tab().and_then(|t| t.webview.as_ref()) {
+        let _ = wv.evaluate_script(
+            "if (document.fullscreenElement && document.exitFullscreen) { document.exitFullscreen().catch(() => {}); }",
+        );
+    }
+    if !state.pre_fullscreen_window_fs {
+        window.set_fullscreen(None);
+    }
+}
+
 fn sync_layout(
     window: &Window,
     chrome: &WebView,
@@ -431,13 +458,22 @@ fn sync_layout(
     popup: &WebView,
     state: &mut BrowserState,
 ) {
-    let _ = chrome.set_bounds(chrome_rect(window));
-    let _ = sidebar.set_visible(state.sidebar_visible);
-    if state.sidebar_visible {
+    let page_fs = state.page_fullscreen;
+    let _ = chrome.set_visible(!page_fs);
+    if !page_fs {
+        let _ = chrome.set_bounds(chrome_rect(window));
+    }
+    let show_sidebar = !page_fs && state.sidebar_visible;
+    let _ = sidebar.set_visible(show_sidebar);
+    if show_sidebar {
         let _ = sidebar.set_bounds(sidebar_rect(window, state));
     }
 
-    let rect = tab_rect(window, state);
+    let rect = if page_fs {
+        full_window_rect(window)
+    } else {
+        tab_rect(window, state)
+    };
     let active_id = state.active_id;
     let zoom = (state.zoom_pct as f64) / 100.0;
     for tab in &mut state.tabs {
@@ -465,8 +501,9 @@ fn sync_layout(
     }
 
     if let Some(ai_wv) = &state.ai_webview {
-        let _ = ai_wv.set_visible(state.ai_panel_open);
-        if state.ai_panel_open {
+        let show_ai = !page_fs && state.ai_panel_open;
+        let _ = ai_wv.set_visible(show_ai);
+        if show_ai {
             if state.ai_suspended {
                 webview2_hooks::resume_webview(ai_wv);
                 webview2_hooks::set_low_memory_mode(ai_wv, false);
@@ -480,7 +517,7 @@ fn sync_layout(
         }
     }
 
-    let popup_open = !state.popup_kind.is_empty();
+    let popup_open = !page_fs && !state.popup_kind.is_empty();
     let _ = popup.set_visible(popup_open);
     if popup_open {
         let _ = popup.set_bounds(popup_rect(window, state));
@@ -618,6 +655,7 @@ fn spawn_tab_webview(
     webview2_hooks::attach_download_hook(&webview, proxy.clone());
     webview2_hooks::attach_new_window_hook(&webview, proxy.clone());
     webview2_hooks::attach_source_changed_hook(&webview, tab_id, proxy.clone());
+    webview2_hooks::attach_fullscreen_hook(&webview, tab_id, proxy.clone());
     webview2_hooks::attach_loading_hooks(&webview, tab_id, proxy);
     webview2_hooks::set_zoom_factor(&webview, (zoom_pct as f64) / 100.0);
     Ok(webview)
@@ -845,6 +883,8 @@ fn main() {
         ai_panel_open: false,
         ai_suspended: false,
         ai_webview: None,
+        page_fullscreen: false,
+        pre_fullscreen_window_fs: false,
         status: initial_status,
         popup_kind: String::new(),
         popup_group_id: None,
@@ -1086,7 +1126,31 @@ fn main() {
                     }
                 }
 
+                UserEvent::PageFullscreen { id, fullscreen } => {
+                    if fullscreen {
+                        if id == state.active_id {
+                            if !state.page_fullscreen {
+                                state.pre_fullscreen_window_fs = window.fullscreen().is_some();
+                            }
+                            state.page_fullscreen = true;
+                            state.popup_kind.clear();
+                            window.set_fullscreen(Some(Fullscreen::Borderless(None)));
+                            sync_layout(&window, chrome, sidebar, popup, &mut state);
+                            if let Some(wv) = state.active_tab().and_then(|t| t.webview.as_ref()) {
+                                let _ = wv.focus();
+                            }
+                        }
+                    } else if state.page_fullscreen && id == state.active_id {
+                        state.page_fullscreen = false;
+                        if !state.pre_fullscreen_window_fs {
+                            window.set_fullscreen(None);
+                        }
+                        sync_layout(&window, chrome, sidebar, popup, &mut state);
+                    }
+                }
+
                 UserEvent::OpenUrlInNewTab(raw_url) => {
+                    exit_page_fullscreen(&window, &mut state);
                     let clean_url = strip_tracking_params(&raw_url);
                     if let Some(prev) = state.active_tab_mut() {
                         prev.last_active = Instant::now();
@@ -1225,6 +1289,10 @@ fn main() {
                         }),
                         "clear_data" => Some(ChromeCmd::ClearBrowsingData),
                         "focus_url" => {
+                            if state.page_fullscreen {
+                                exit_page_fullscreen(&window, &mut state);
+                                sync_layout(&window, chrome, sidebar, popup, &mut state);
+                            }
                             let _ = chrome.focus();
                             let _ = chrome.evaluate_script(
                                 "window.__bravoFocusUrl && window.__bravoFocusUrl();",
@@ -1489,6 +1557,7 @@ fn handle_chrome_cmd(
         }
 
         ChromeCmd::NewTab => {
+            exit_page_fullscreen(window, state);
             state.popup_kind.clear();
             if let Some(prev) = state.active_tab_mut() {
                 prev.last_active = Instant::now();
@@ -1533,6 +1602,7 @@ fn handle_chrome_cmd(
                 sync_layout(window, chrome, sidebar, popup, state);
                 return;
             }
+            exit_page_fullscreen(window, state);
             if let Some(prev) = state.active_tab_mut() {
                 prev.last_active = Instant::now();
             }
@@ -1583,6 +1653,9 @@ fn handle_chrome_cmd(
         }
 
         ChromeCmd::CloseTab { id } => {
+            if state.active_id == id {
+                exit_page_fullscreen(window, state);
+            }
             state.popup_kind.clear();
             if let Some(pos) = state.tabs.iter().position(|t| t.id == id) {
                 state.tabs.remove(pos);
@@ -1805,6 +1878,7 @@ fn handle_chrome_cmd(
         }
 
         ChromeCmd::OpenInternal { url } => {
+            exit_page_fullscreen(window, state);
             state.popup_kind.clear();
             state.popup_group_id = None;
             if let Some(existing) = state.tabs.iter().find(|t| t.url == url) {
@@ -2082,12 +2156,16 @@ fn handle_chrome_cmd(
 
         ChromeCmd::ToggleFullscreen => {
             state.popup_kind.clear();
-            let next = if window.fullscreen().is_some() {
-                None
+            if state.page_fullscreen {
+                exit_page_fullscreen(window, state);
             } else {
-                Some(Fullscreen::Borderless(None))
-            };
-            window.set_fullscreen(next);
+                let next = if window.fullscreen().is_some() {
+                    None
+                } else {
+                    Some(Fullscreen::Borderless(None))
+                };
+                window.set_fullscreen(next);
+            }
             sync_layout(window, chrome, sidebar, popup, state);
         }
 

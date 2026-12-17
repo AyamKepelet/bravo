@@ -10,9 +10,10 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
     COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
 };
 use webview2_com::{
-    take_pwstr, DownloadStartingEventHandler, NavigationCompletedEventHandler,
-    NavigationStartingEventHandler, NewWindowRequestedEventHandler, SourceChangedEventHandler,
-    TrySuspendCompletedHandler, WebResourceRequestedEventHandler,
+    take_pwstr, ContainsFullScreenElementChangedEventHandler, DownloadStartingEventHandler,
+    NavigationCompletedEventHandler, NavigationStartingEventHandler,
+    NewWindowRequestedEventHandler, SourceChangedEventHandler, TrySuspendCompletedHandler,
+    WebResourceRequestedEventHandler,
 };
 use windows::Win32::Foundation::{CloseHandle, HWND};
 use windows::Win32::System::Diagnostics::ToolHelp::{
@@ -187,6 +188,30 @@ pub fn attach_source_changed_hook(webview: &WebView, tab_id: u64, proxy: EventLo
         }));
         let mut token = 0i64;
         let _ = core.add_SourceChanged(&handler, &mut token);
+    }
+}
+
+/// Hooks HTML5 element fullscreen (e.g. YouTube video fullscreen) so Bravo expands the window & hides Chrome UI.
+pub fn attach_fullscreen_hook(webview: &WebView, tab_id: u64, proxy: EventLoopProxy<UserEvent>) {
+    unsafe {
+        let Ok(core) = webview.controller().CoreWebView2() else {
+            return;
+        };
+        let handler =
+            ContainsFullScreenElementChangedEventHandler::create(Box::new(move |sender, _args| {
+                if let Some(wv) = sender {
+                    let mut is_full = windows_core::BOOL(0);
+                    if wv.ContainsFullScreenElement(&mut is_full).is_ok() {
+                        let _ = proxy.send_event(UserEvent::PageFullscreen {
+                            id: tab_id,
+                            fullscreen: is_full.as_bool(),
+                        });
+                    }
+                }
+                Ok(())
+            }));
+        let mut token = 0i64;
+        let _ = core.add_ContainsFullScreenElementChanged(&handler, &mut token);
     }
 }
 
