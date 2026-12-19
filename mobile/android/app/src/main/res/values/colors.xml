@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bravo_frame">#161618</color>
+    <color name="bravo_surface">#222225</color>
+    <color name="bravo_toolbar">#2A2A2E</color>
+    <color name="bravo_elevated">#333338</color>
+    <color name="bravo_border">#24FFFFFF</color>
+    <color name="bravo_text">#ECECEE</color>
+    <color name="bravo_muted">#A0A0A8</color>
+    <color name="bravo_accent">#FA1E4E</color>
+    <color name="bravo_shield_on">#2DD4BF</color>
+</resources>

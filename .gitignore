@@ -11,3 +11,11 @@
 *.pdb
 .DS_Store
 Thumbs.db
+mobile/android/local.properties
+mobile/android/.gradle/
+mobile/android/build/
+mobile/android/app/build/
+*.apk
+*.aab
+*.keystore
+*.jks
