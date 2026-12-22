@@ -15,11 +15,39 @@
     --muted: #a0a0a8;
     --accent: #fa1e4e;
     --accent-soft: rgba(250,30,78,0.16);
+    --rad: 8px;
   }
-  [data-accent="cyan"]   { --accent: #00e5ff; --accent-soft: rgba(0,229,255,0.15); }
-  [data-accent="violet"] { --accent: #a855f7; --accent-soft: rgba(168,85,247,0.18); }
-  [data-accent="lime"]   { --accent: #84cc16; --accent-soft: rgba(132,204,22,0.16); }
-  [data-accent="amber"]  { --accent: #f59e0b; --accent-soft: rgba(245,158,11,0.16); }
+  [data-theme="oled"] {
+    --bg: #000000;
+    --surface: #111114;
+    --elevated: #1a1a1f;
+    --hover: #24242b;
+    --border: rgba(255,255,255,0.10);
+    --border-strong: rgba(255,255,255,0.16);
+  }
+  [data-theme="midnight"] {
+    --bg: #0f141e;
+    --surface: #161e2e;
+    --elevated: #1f293d;
+    --hover: #26334c;
+    --border: rgba(148,163,184,0.14);
+    --border-strong: rgba(148,163,184,0.22);
+    --text: #e8eef8;
+    --muted: #93a4be;
+  }
+  [data-theme="light"] {
+    --bg: #e3e6ec;
+    --surface: #f7f8fa;
+    --elevated: #ebedf2;
+    --hover: #dfe3ec;
+    --border: rgba(15,23,42,0.10);
+    --border-strong: rgba(15,23,42,0.16);
+    --text: #181a1f;
+    --muted: #58606e;
+  }
+  [data-radius="sharp"]    { --rad: 4px; }
+  [data-radius="balanced"] { --rad: 8px; }
+  [data-radius="pill"]     { --rad: 13px; }
 
   * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
   html, body {
@@ -32,52 +60,160 @@
   }
   button { cursor: pointer; font: inherit; transition: background 130ms ease, border-color 130ms ease, color 130ms ease; }
   button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  @media (prefers-reduced-motion: reduce) { button { transition: none; } }
 
   .shell { display: flex; width: 100%; height: 100%; }
+  [data-side="right"] .shell { flex-direction: row-reverse; }
 
-  /* 48px Left Sidebar Rail */
+  /* 52px Sidebar Rail: Spaces -> Pinned Apps -> Tools -> Layout Builder */
   .rail {
-    width: 48px;
+    width: 52px;
     height: 100%;
     background: var(--bg);
     border-right: 1px solid var(--border);
     display: flex;
     flex-direction: column;
     align-items: center;
-    padding: 10px 0;
-    gap: 8px;
+    padding: 8px 0;
+    gap: 6px;
+    flex-shrink: 0;
+    overflow-y: auto;
+    scrollbar-width: none;
+  }
+  .rail::-webkit-scrollbar { display: none; }
+  [data-side="right"] .rail {
+    border-right: none;
+    border-left: 1px solid var(--border);
+  }
+  .rail-sep {
+    width: 24px;
+    height: 1px;
+    background: var(--border-strong);
+    margin: 2px 0;
     flex-shrink: 0;
   }
-  .rail-btn {
-    width: 36px;
-    height: 36px;
-    border: 1px solid transparent;
-    border-radius: 9px;
-    background: transparent;
-    color: var(--muted);
+  .rail-group {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+  }
+
+  .space-btn {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    border: 2px solid transparent;
+    font-size: 13px;
+    font-weight: 800;
     display: flex;
     align-items: center;
     justify-content: center;
     position: relative;
+    flex-shrink: 0;
   }
-  .rail-btn:hover { background: var(--hover); color: var(--text); }
-  .rail-btn.active {
-    background: var(--accent-soft);
-    color: var(--accent);
-    border-color: rgba(255,255,255,0.1);
+  .space-btn.active {
+    border-color: var(--text);
+    box-shadow: 0 0 0 1px var(--accent);
   }
-  .rail-btn.active::before {
+  .space-btn[data-color="crimson"] { background: rgba(250,30,78,0.22); color: #fda4af; }
+  .space-btn[data-color="cyan"]    { background: rgba(34,211,238,0.22); color: #67e8f9; }
+  .space-btn[data-color="amber"]   { background: rgba(245,158,11,0.22); color: #fcd34d; }
+  .space-btn[data-color="violet"]  { background: rgba(167,139,250,0.22); color: #d8b4fe; }
+  .space-btn[data-color="emerald"] { background: rgba(52,211,153,0.22); color: #6ee7b7; }
+  [data-theme="light"] .space-btn[data-color="crimson"] { color: #be123c; }
+  [data-theme="light"] .space-btn[data-color="cyan"]    { color: #0e7490; }
+  [data-theme="light"] .space-btn[data-color="amber"]   { color: #b45309; }
+  [data-theme="light"] .space-btn[data-color="violet"]  { color: #6d28d9; }
+  [data-theme="light"] .space-btn[data-color="emerald"] { color: #047857; }
+
+  .app-btn {
+    width: 34px;
+    height: 34px;
+    border-radius: var(--rad);
+    border: 1px solid var(--border);
+    background: var(--elevated);
+    color: var(--text);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    flex-shrink: 0;
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .app-btn:hover { border-color: var(--accent); background: var(--hover); }
+  .app-btn.active { border-color: var(--accent); background: var(--accent-soft); }
+  .app-btn.active::before {
     content: "";
     position: absolute;
-    left: -6px;
+    left: -9px;
     top: 7px;
     bottom: 7px;
     width: 3px;
     border-radius: 0 3px 3px 0;
     background: var(--accent);
   }
-  .rail-btn svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.85; stroke-linecap: round; stroke-linejoin: round; }
-  .spacer { flex: 1; }
+  [data-side="right"] .app-btn.active::before {
+    left: auto;
+    right: -9px;
+    border-radius: 3px 0 0 3px;
+  }
+  .app-btn img { width: 18px; height: 18px; border-radius: 4px; object-fit: contain; display: block; }
+
+  .rail-add {
+    width: 32px;
+    height: 28px;
+    border-radius: var(--rad);
+    border: 1px dashed var(--border-strong);
+    background: transparent;
+    color: var(--muted);
+    font-size: 15px;
+    line-height: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .rail-add:hover { border-color: var(--accent); color: var(--text); background: var(--hover); }
+
+  .rail-btn {
+    width: 36px;
+    height: 34px;
+    border: 1px solid transparent;
+    border-radius: var(--rad);
+    background: transparent;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    flex-shrink: 0;
+  }
+  .rail-btn:hover { background: var(--hover); color: var(--text); }
+  .rail-btn.active {
+    background: var(--accent-soft);
+    color: var(--accent);
+    border-color: var(--border-strong);
+  }
+  .rail-btn.active::before {
+    content: "";
+    position: absolute;
+    left: -8px;
+    top: 7px;
+    bottom: 7px;
+    width: 3px;
+    border-radius: 0 3px 3px 0;
+    background: var(--accent);
+  }
+  [data-side="right"] .rail-btn.active::before {
+    left: auto;
+    right: -8px;
+    border-radius: 3px 0 0 3px;
+  }
+  .rail-btn svg { width: 17px; height: 17px; stroke: currentColor; fill: none; stroke-width: 1.85; stroke-linecap: round; stroke-linejoin: round; }
+  .spacer { flex: 1; min-height: 8px; }
 
   /* 268px Slide-out Panel */
   .panel {
@@ -89,12 +225,16 @@
     display: none;
     flex-direction: column;
   }
+  [data-side="right"] .panel {
+    border-right: none;
+    border-left: 1px solid var(--border-strong);
+  }
   .panel.open { display: flex; }
   .panel-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 13px 14px;
+    padding: 12px 14px;
     border-bottom: 1px solid var(--border);
     font-weight: 700;
     font-size: 14px;
@@ -118,64 +258,115 @@
     gap: 10px;
   }
   .filter-input {
-    width: 100%; height: 32px; padding: 0 10px; border-radius: 8px;
+    width: 100%; height: 32px; padding: 0 10px; border-radius: var(--rad);
     background: var(--bg); border: 1px solid var(--border-strong); color: var(--text); font-size: 12.5px; user-select: text;
   }
   .filter-input:focus { border-color: var(--accent); outline: none; }
 
+  .sec-lbl { font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; margin-top: 2px; }
+  .seg-row { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+  .seg-row.three { grid-template-columns: repeat(3, 1fr); }
+  .seg-row.four { grid-template-columns: repeat(4, 1fr); }
+  .seg-opt {
+    border: 1px solid var(--border-strong); background: var(--bg); color: var(--muted);
+    padding: 6px 4px; border-radius: var(--rad); font-size: 11.5px; font-weight: 600; text-align: center;
+  }
+  .seg-opt:hover { color: var(--text); border-color: var(--accent); }
+  .seg-opt.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+
+  .tpl-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+  .tpl-card {
+    border: 1px solid var(--border-strong); background: var(--bg); color: var(--text);
+    border-radius: var(--rad); padding: 8px; text-align: left; display: flex; flex-direction: column; gap: 3px;
+  }
+  .tpl-card:hover { border-color: var(--accent); background: var(--elevated); }
+  .tpl-name { font-size: 12px; font-weight: 700; }
+  .tpl-desc { font-size: 10.5px; color: var(--muted); line-height: 1.3; }
+
+  .chip-wrap { display: flex; flex-wrap: wrap; gap: 5px; }
+  .ctrl-chip {
+    border: 1px solid var(--border-strong); background: var(--bg); color: var(--muted);
+    padding: 4px 8px; border-radius: 6px; font-size: 11px; font-weight: 600;
+  }
+  .ctrl-chip.on { background: var(--accent-soft); border-color: var(--accent); color: var(--text); }
+
+  .color-row { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+  .cdot { width: 24px; height: 24px; border-radius: 7px; border: 2px solid transparent; }
+  .cdot.active { border-color: var(--text); transform: scale(1.08); }
+  .hex-pick {
+    width: 28px; height: 26px; padding: 0; border: 1px solid var(--border-strong);
+    border-radius: 6px; background: var(--bg); cursor: pointer;
+  }
+
   .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .ram-card {
-    background: var(--bg); border: 1px solid var(--border); border-radius: 9px; padding: 11px;
+    background: var(--bg); border: 1px solid var(--border); border-radius: var(--rad); padding: 11px;
     display: flex; align-items: baseline; justify-content: space-between;
   }
   .ram-val { font-size: 20px; font-weight: 800; color: var(--text); }
   .preset-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
   .preset-btn {
     border: 1px solid var(--border-strong); background: var(--bg); color: var(--muted);
-    padding: 6px 0; border-radius: 7px; font-size: 12px; font-weight: 700;
+    padding: 6px 0; border-radius: var(--rad); font-size: 12px; font-weight: 700;
   }
   .preset-btn.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
   .stat-card {
-    background: var(--bg); border: 1px solid var(--border); border-radius: 9px; padding: 11px;
+    background: var(--bg); border: 1px solid var(--border); border-radius: var(--rad); padding: 11px;
   }
   .stat-num { font-size: 22px; font-weight: 800; color: var(--accent); }
   .stat-lbl { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
-  .meter-wrap { background: var(--bg); border: 1px solid var(--border); border-radius: 9px; padding: 10px; }
+  .meter-wrap { background: var(--bg); border: 1px solid var(--border); border-radius: var(--rad); padding: 10px; }
   .meter-head { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--muted); margin-bottom: 6px; }
   .meter-track { height: 7px; border-radius: 99px; background: var(--elevated); overflow: hidden; }
   .meter-fill { height: 100%; background: var(--accent); border-radius: 99px; transition: width 220ms ease; }
 
   .cta-btn {
-    width: 100%; padding: 9px 12px; border-radius: 8px; border: 1px solid var(--accent);
+    width: 100%; padding: 8px 12px; border-radius: var(--rad); border: 1px solid var(--accent);
     background: var(--accent); color: #ffffff; font-weight: 700; font-size: 12.5px; text-align: center;
   }
   .cta-btn:hover { filter: brightness(1.1); }
   .sec-btn {
-    width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border-strong);
-    background: var(--elevated); color: var(--text); font-weight: 600; font-size: 12.5px; text-align: center;
+    width: 100%; padding: 8px 10px; border-radius: var(--rad); border: 1px solid var(--border-strong);
+    background: var(--elevated); color: var(--text); font-weight: 600; font-size: 12px; text-align: center;
   }
   .sec-btn:hover { border-color: var(--accent); background: var(--hover); }
+  .danger-btn { color: #fda4af; border-color: rgba(250,30,78,0.4); }
   .list-item {
     width: 100%; border: 1px solid var(--border); background: var(--bg); color: var(--text);
-    border-radius: 8px; padding: 8px 10px; text-align: left; display: flex; flex-direction: column; gap: 2px;
+    border-radius: var(--rad); padding: 8px 10px; text-align: left; display: flex; flex-direction: column; gap: 2px;
   }
   .list-item:hover { border-color: var(--accent); background: var(--elevated); }
+  .row-flex {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    border: 1px solid var(--border); background: var(--bg); border-radius: var(--rad); padding: 7px 9px;
+  }
   .it-title { font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .it-sub { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .hint { font-size: 12px; color: var(--muted); line-height: 1.5; }
-  .swatches { display: flex; flex-direction: column; gap: 8px; }
-  .swatch {
-    border: 1px solid var(--border-strong); background: var(--bg); color: var(--text);
-    border-radius: 8px; padding: 10px 12px; display: flex; align-items: center; gap: 10px; font-weight: 600;
+  .mini-btn {
+    border: 1px solid var(--border-strong); background: var(--elevated); color: var(--text);
+    padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 600; flex-shrink: 0;
   }
-  .swatch:hover { background: var(--elevated); }
-  .swatch.active { border-color: var(--accent); background: var(--accent-soft); }
-  .sdot { width: 16px; height: 16px; border-radius: 5px; flex-shrink: 0; }
+  .mini-btn:hover { border-color: var(--accent); }
+  .hint { font-size: 11.5px; color: var(--muted); line-height: 1.45; }
+  .app-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 </style>
 </head>
 <body>
   <div class="shell">
     <nav class="rail" aria-label="Bravo Sidebar Rail">
+      <!-- Spaces switcher -->
+      <div class="rail-group" id="spaces-rail"></div>
+      <button type="button" class="rail-add" id="add-space-btn" title="Manage or create Spaces" aria-label="Manage Spaces">+</button>
+
+      <div class="rail-sep"></div>
+
+      <!-- Pinned Web Apps Dock -->
+      <div class="rail-group" id="apps-rail"></div>
+      <button type="button" class="rail-add" id="add-app-btn" title="Pin a Web App to this Space" aria-label="Pin Web App">+</button>
+
+      <div class="rail-sep"></div>
+
+      <!-- Bravo Tools -->
       <button type="button" class="rail-btn" data-panel="gx" aria-label="RAM Saver" title="RAM Saver">
         <svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 10 10"/><path d="M12 12 19 5"/><circle cx="12" cy="12" r="2"/></svg>
       </button>
@@ -191,15 +382,17 @@
       <button type="button" class="rail-btn" data-panel="shield" aria-label="Shield" title="Bravo Shield & YouTube Blocker">
         <svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
       </button>
+
       <div class="spacer"></div>
-      <button type="button" class="rail-btn" data-panel="accent" aria-label="Accent Theme" title="Accent Theme">
-        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="9" cy="10" r="1.3"/><circle cx="15" cy="10" r="1.3"/><circle cx="12" cy="15" r="1.3"/></svg>
+
+      <button type="button" class="rail-btn" data-panel="builder" aria-label="Build Your Browser" title="Build Your Browser (Ctrl+Shift+B)">
+        <svg viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
       </button>
     </nav>
 
     <aside class="panel" id="panel">
       <div class="panel-head">
-        <span id="panel-title">RAM Saver</span>
+        <span id="panel-title">Bravo</span>
         <button type="button" class="close-btn" id="panel-close" aria-label="Close panel">×</button>
       </div>
       <div class="panel-body" id="panel-body"></div>
@@ -211,10 +404,50 @@
   const panelEl = document.getElementById('panel');
   const titleEl = document.getElementById('panel-title');
   const bodyEl = document.getElementById('panel-body');
+  const spacesRail = document.getElementById('spaces-rail');
+  const appsRail = document.getElementById('apps-rail');
+
+  const APP_CATALOG = [
+    ['Gmail', 'https://mail.google.com'],
+    ['Calendar', 'https://calendar.google.com'],
+    ['WhatsApp', 'https://web.whatsapp.com'],
+    ['Discord', 'https://discord.com/app'],
+    ['Slack', 'https://app.slack.com'],
+    ['Notion', 'https://www.notion.so'],
+    ['GitHub', 'https://github.com'],
+    ['YouTube', 'https://www.youtube.com'],
+    ['Spotify', 'https://open.spotify.com'],
+    ['ChatGPT', 'https://chatgpt.com'],
+  ];
+
+  const OPTIONAL_LABELS = [
+    ['back', 'Back'],
+    ['forward', 'Forward'],
+    ['reload', 'Reload'],
+    ['reader', 'Reader'],
+    ['star', 'Star'],
+    ['shield', 'Shield'],
+    ['extensions', 'Extensions'],
+    ['sidebar', 'Sidebar'],
+    ['ai', 'Ask AI'],
+    ['builder', 'Builder'],
+    ['groups', 'Groups'],
+  ];
 
   let cachedState = null;
   let searchFilter = '';
   let renderedPanel = '';
+  let draftSpaceColor = 'cyan';
+
+  function applyCustomAccent(hex) {
+    if (!hex) return;
+    document.documentElement.style.setProperty('--accent', hex);
+    const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
+    if (m) {
+      const r = parseInt(m[1], 16), g = parseInt(m[2], 16), b = parseInt(m[3], 16);
+      document.documentElement.style.setProperty('--accent-soft', `rgba(${r},${g},${b},0.17)`);
+    }
+  }
 
   document.querySelectorAll('.rail-btn').forEach((btn) => {
     btn.onclick = () => {
@@ -222,6 +455,8 @@
       send({ cmd: 'open_sidebar_panel', panel: btn.dataset.panel });
     };
   });
+  document.getElementById('add-space-btn').onclick = () => send({ cmd: 'open_sidebar_panel', panel: 'spaces' });
+  document.getElementById('add-app-btn').onclick = () => send({ cmd: 'open_sidebar_panel', panel: 'apps' });
   document.getElementById('panel-close').onclick = () => send({ cmd: 'open_sidebar_panel', panel: '' });
 
   window.__bravoShieldCount = function(count, enabled) {
@@ -231,6 +466,45 @@
     const el = document.getElementById('sh-num');
     if (el) el.textContent = String(count);
   };
+
+  function renderRail(state) {
+    spacesRail.innerHTML = '';
+    (state.spaces || []).forEach((sp) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'space-btn' + (sp.id === state.active_space_id ? ' active' : '');
+      btn.dataset.color = sp.color || 'crimson';
+      btn.textContent = (sp.icon || sp.name || 'S').slice(0, 1).toUpperCase();
+      btn.title = `Space: ${sp.name} (isolated logins)`;
+      btn.onclick = () => send({ cmd: 'switch_space', id: sp.id });
+      spacesRail.appendChild(btn);
+    });
+
+    appsRail.innerHTML = '';
+    (state.pinned_apps || []).forEach((app) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'app-btn' + (state.active_app_id === app.id ? ' active' : '');
+      btn.title = `${app.name} (${app.url})\nLeft-click: open | Right-click: remove`;
+      let origin = '';
+      try { origin = new URL(app.url).origin; } catch (_) {}
+      if (origin) {
+        const img = document.createElement('img');
+        img.src = origin + '/favicon.ico';
+        img.alt = '';
+        img.onerror = () => { img.remove(); btn.textContent = (app.name || 'A').slice(0, 1).toUpperCase(); };
+        btn.appendChild(img);
+      } else {
+        btn.textContent = (app.name || 'A').slice(0, 1).toUpperCase();
+      }
+      btn.onclick = () => send({ cmd: 'open_pinned_app', id: app.id });
+      btn.oncontextmenu = (ev) => {
+        ev.preventDefault();
+        send({ cmd: 'remove_pinned_app', id: app.id });
+      };
+      appsRail.appendChild(btn);
+    });
+  }
 
   function renderBookmarkList(state) {
     const listEl = document.getElementById('bm-list');
@@ -255,6 +529,274 @@
     });
   }
 
+  function renderBuilder(state) {
+    titleEl.textContent = 'Build Your Browser';
+    const lay = state.layout || {};
+    const hidden = new Set(lay.hidden_controls || []);
+    const patch = (p) => send({ cmd: 'update_layout', patch: p });
+
+    bodyEl.innerHTML = `
+      <div class="sec-lbl">Quick Templates</div>
+      <div class="tpl-grid">
+        <button type="button" class="tpl-card" data-tpl="default"><span class="tpl-name">Bravo Default</span><span class="tpl-desc">Top bar, left rail, graphite</span></button>
+        <button type="button" class="tpl-card" data-tpl="shift"><span class="tpl-name">Shift Command</span><span class="tpl-desc">Compact midnight, cyan focus</span></button>
+        <button type="button" class="tpl-card" data-tpl="minimal"><span class="tpl-name">Minimal Focus</span><span class="tpl-desc">OLED black, zero sidebar clutter</span></button>
+        <button type="button" class="tpl-card" data-tpl="bottom"><span class="tpl-name">Bottom Bar</span><span class="tpl-desc">Bottom chrome, pill corners</span></button>
+        <button type="button" class="tpl-card" data-tpl="right_desk" style="grid-column:1/-1;"><span class="tpl-name">Right Workspace (Light)</span><span class="tpl-desc">Right-docked sidebar & apps, clean light surface</span></button>
+      </div>
+
+      <div class="sec-lbl">Chrome Bar Position</div>
+      <div class="seg-row">
+        <button type="button" class="seg-opt ${lay.chrome_position !== 'bottom' ? 'active' : ''}" data-patch='{"chrome_position":"top"}'>Top</button>
+        <button type="button" class="seg-opt ${lay.chrome_position === 'bottom' ? 'active' : ''}" data-patch='{"chrome_position":"bottom"}'>Bottom</button>
+      </div>
+
+      <div class="sec-lbl">Sidebar Rail Position</div>
+      <div class="seg-row three">
+        <button type="button" class="seg-opt ${lay.sidebar_position === 'left' ? 'active' : ''}" data-patch='{"sidebar_position":"left"}'>Left</button>
+        <button type="button" class="seg-opt ${lay.sidebar_position === 'right' ? 'active' : ''}" data-patch='{"sidebar_position":"right"}'>Right</button>
+        <button type="button" class="seg-opt ${lay.sidebar_position === 'hidden' ? 'active' : ''}" data-patch='{"sidebar_position":"hidden"}'>Hidden</button>
+      </div>
+
+      <div class="sec-lbl">Bookmarks Bar & Density</div>
+      <div class="seg-row">
+        <button type="button" class="seg-opt ${lay.show_bookmarks_bar !== false ? 'active' : ''}" data-patch='{"show_bookmarks_bar":true}'>Bookmarks On</button>
+        <button type="button" class="seg-opt ${lay.show_bookmarks_bar === false ? 'active' : ''}" data-patch='{"show_bookmarks_bar":false}'>Bookmarks Off</button>
+      </div>
+      <div class="seg-row">
+        <button type="button" class="seg-opt ${lay.density !== 'compact' ? 'active' : ''}" data-patch='{"density":"comfortable"}'>Comfortable</button>
+        <button type="button" class="seg-opt ${lay.density === 'compact' ? 'active' : ''}" data-patch='{"density":"compact"}'>Compact</button>
+      </div>
+
+      <div class="sec-lbl">Corner Roundness</div>
+      <div class="seg-row three">
+        <button type="button" class="seg-opt ${lay.radius === 'sharp' ? 'active' : ''}" data-patch='{"radius":"sharp"}'>Sharp</button>
+        <button type="button" class="seg-opt ${lay.radius === 'balanced' ? 'active' : ''}" data-patch='{"radius":"balanced"}'>Balanced</button>
+        <button type="button" class="seg-opt ${lay.radius === 'pill' ? 'active' : ''}" data-patch='{"radius":"pill"}'>Pill</button>
+      </div>
+
+      <div class="sec-lbl">Toolbar Controls</div>
+      <button type="button" class="cta-btn" id="dnd-toggle">${state.toolbar_edit_mode ? 'Done Editing Toolbar' : 'Drag & Edit Toolbar'}</button>
+      <div class="chip-wrap" id="ctrl-chips"></div>
+
+      <div class="sec-lbl">Surface Theme</div>
+      <div class="seg-row four">
+        <button type="button" class="seg-opt ${lay.surface_theme === 'graphite' ? 'active' : ''}" data-patch='{"surface_theme":"graphite"}'>Graphite</button>
+        <button type="button" class="seg-opt ${lay.surface_theme === 'oled' ? 'active' : ''}" data-patch='{"surface_theme":"oled"}'>OLED</button>
+        <button type="button" class="seg-opt ${lay.surface_theme === 'midnight' ? 'active' : ''}" data-patch='{"surface_theme":"midnight"}'>Midnight</button>
+        <button type="button" class="seg-opt ${lay.surface_theme === 'light' ? 'active' : ''}" data-patch='{"surface_theme":"light"}'>Light</button>
+      </div>
+
+      <div class="sec-lbl">Accent Color (Presets + Custom Hex)</div>
+      <div class="color-row" id="accent-row">
+        <button type="button" class="cdot ${lay.accent === 'crimson' ? 'active' : ''}" data-acc="crimson" style="background:#fa1e4e" title="Crimson"></button>
+        <button type="button" class="cdot ${lay.accent === 'cyan' ? 'active' : ''}" data-acc="cyan" style="background:#00e5ff" title="Cyber Cyan"></button>
+        <button type="button" class="cdot ${lay.accent === 'violet' ? 'active' : ''}" data-acc="violet" style="background:#a855f7" title="Ultraviolet"></button>
+        <button type="button" class="cdot ${lay.accent === 'lime' ? 'active' : ''}" data-acc="lime" style="background:#84cc16" title="Vapor Lime"></button>
+        <button type="button" class="cdot ${lay.accent === 'amber' ? 'active' : ''}" data-acc="amber" style="background:#f59e0b" title="Solar Gold"></button>
+        <input type="color" class="hex-pick" id="hex-pick" value="${state.accent_hex || '#fa1e4e'}" title="Pick custom hex accent" />
+      </div>
+
+      <div class="sec-lbl">New Tab Backdrop</div>
+      <div class="seg-row four">
+        <button type="button" class="seg-opt ${lay.newtab_backdrop === 'glow' ? 'active' : ''}" data-patch='{"newtab_backdrop":"glow"}'>Glow</button>
+        <button type="button" class="seg-opt ${lay.newtab_backdrop === 'mesh' ? 'active' : ''}" data-patch='{"newtab_backdrop":"mesh"}'>Mesh</button>
+        <button type="button" class="seg-opt ${lay.newtab_backdrop === 'aurora' ? 'active' : ''}" data-patch='{"newtab_backdrop":"aurora"}'>Aurora</button>
+        <button type="button" class="seg-opt ${lay.newtab_backdrop === 'minimal' ? 'active' : ''}" data-patch='{"newtab_backdrop":"minimal"}'>Clean</button>
+      </div>
+
+      <button type="button" class="sec-btn" id="reset-layout">Reset to Default Layout</button>
+    `;
+
+    bodyEl.querySelectorAll('[data-tpl]').forEach((b) => {
+      b.onclick = () => send({ cmd: 'apply_template', template: b.dataset.tpl });
+    });
+    bodyEl.querySelectorAll('[data-patch]').forEach((b) => {
+      b.onclick = () => patch(JSON.parse(b.dataset.patch));
+    });
+    bodyEl.querySelectorAll('[data-acc]').forEach((b) => {
+      b.onclick = () => patch({ accent: b.dataset.acc });
+    });
+    document.getElementById('hex-pick').onchange = (ev) => patch({ accent: ev.target.value });
+    document.getElementById('dnd-toggle').onclick = () => send({ cmd: 'set_toolbar_edit_mode', editing: !state.toolbar_edit_mode });
+    document.getElementById('reset-layout').onclick = () => send({ cmd: 'reset_layout' });
+
+    const chipBox = document.getElementById('ctrl-chips');
+    OPTIONAL_LABELS.forEach(([key, label]) => {
+      const ch = document.createElement('button');
+      ch.type = 'button';
+      ch.className = 'ctrl-chip' + (hidden.has(key) ? '' : ' on');
+      ch.textContent = label;
+      ch.onclick = () => send({ cmd: 'toggle_toolbar_control', control: key });
+      chipBox.appendChild(ch);
+    });
+  }
+
+  function renderAppsPanel(state) {
+    titleEl.textContent = 'Pinned Web Apps';
+    const wrap = document.createElement('div');
+    wrap.style.cssText = 'display:flex;flex-direction:column;gap:10px;';
+
+    const hint = document.createElement('div');
+    hint.className = 'hint';
+    hint.textContent = 'Pin web apps to this Space\'s Sidebar Rail. Apps run in isolated cookies per Space without cluttering your tabs.';
+    wrap.appendChild(hint);
+
+    const lbl1 = document.createElement('div');
+    lbl1.className = 'sec-lbl';
+    lbl1.textContent = 'Quick Add Popular Apps';
+    wrap.appendChild(lbl1);
+
+    const grid = document.createElement('div');
+    grid.className = 'app-grid';
+    APP_CATALOG.forEach(([name, url]) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'sec-btn';
+      btn.textContent = '+ ' + name;
+      btn.onclick = () => send({ cmd: 'add_pinned_app', name, url });
+      grid.appendChild(btn);
+    });
+    wrap.appendChild(grid);
+
+    const lbl2 = document.createElement('div');
+    lbl2.className = 'sec-lbl';
+    lbl2.textContent = 'Pin Custom URL';
+    wrap.appendChild(lbl2);
+
+    const nameIn = document.createElement('input');
+    nameIn.className = 'filter-input';
+    nameIn.placeholder = 'App name (e.g. Linear)';
+    const urlIn = document.createElement('input');
+    urlIn.className = 'filter-input';
+    urlIn.placeholder = 'https://linear.app';
+    const addBtn = document.createElement('button');
+    addBtn.type = 'button';
+    addBtn.className = 'cta-btn';
+    addBtn.textContent = 'Pin Custom App';
+    addBtn.onclick = () => {
+      if (!nameIn.value.trim() || !urlIn.value.trim()) return;
+      send({ cmd: 'add_pinned_app', name: nameIn.value.trim(), url: urlIn.value.trim() });
+      nameIn.value = '';
+      urlIn.value = '';
+    };
+    wrap.append(nameIn, urlIn, addBtn);
+
+    const pinned = state.pinned_apps || [];
+    if (pinned.length) {
+      const lbl3 = document.createElement('div');
+      lbl3.className = 'sec-lbl';
+      lbl3.textContent = 'Pinned in This Space';
+      wrap.appendChild(lbl3);
+      pinned.forEach((a) => {
+        const row = document.createElement('div');
+        row.className = 'row-flex';
+        const info = document.createElement('div');
+        info.style.cssText = 'min-width:0;flex:1;';
+        info.innerHTML = '<div class="it-title"></div><div class="it-sub"></div>';
+        info.querySelector('.it-title').textContent = a.name;
+        info.querySelector('.it-sub').textContent = a.url;
+        const rm = document.createElement('button');
+        rm.type = 'button';
+        rm.className = 'mini-btn';
+        rm.textContent = 'Remove';
+        rm.onclick = () => send({ cmd: 'remove_pinned_app', id: a.id });
+        row.append(info, rm);
+        wrap.appendChild(row);
+      });
+    }
+    bodyEl.appendChild(wrap);
+  }
+
+  function renderSpacesPanel(state) {
+    titleEl.textContent = 'Spaces (Workspaces)';
+    const hint = document.createElement('div');
+    hint.className = 'hint';
+    hint.textContent = 'Each Space keeps its own tabs, Tab Groups, pinned apps, and isolated cookies/logins (Space 1 keeps your existing logins).';
+    bodyEl.appendChild(hint);
+
+    const lbl1 = document.createElement('div');
+    lbl1.className = 'sec-lbl';
+    lbl1.textContent = 'Your Spaces';
+    bodyEl.appendChild(lbl1);
+
+    (state.spaces || []).forEach((sp) => {
+      const row = document.createElement('div');
+      row.className = 'row-flex';
+      const left = document.createElement('div');
+      left.style.cssText = 'display:flex;align-items:center;gap:8px;min-width:0;flex:1;cursor:pointer;';
+      const badge = document.createElement('span');
+      badge.className = 'space-btn';
+      badge.style.cssText = 'width:26px;height:26px;font-size:11px;border-radius:7px;';
+      badge.dataset.color = sp.color || 'crimson';
+      badge.textContent = (sp.icon || 'S').slice(0, 1).toUpperCase();
+      const nm = document.createElement('span');
+      nm.className = 'it-title';
+      nm.textContent = sp.name + (sp.id === state.active_space_id ? ' (Active)' : '');
+      left.append(badge, nm);
+      left.onclick = () => send({ cmd: 'switch_space', id: sp.id });
+      row.appendChild(left);
+
+      if (sp.id !== 1) {
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'mini-btn danger-btn';
+        del.textContent = 'Delete';
+        del.onclick = () => send({ cmd: 'delete_space', id: sp.id });
+        row.appendChild(del);
+      }
+      bodyEl.appendChild(row);
+    });
+
+    const lbl2 = document.createElement('div');
+    lbl2.className = 'sec-lbl';
+    lbl2.textContent = 'Create New Space';
+    bodyEl.appendChild(lbl2);
+
+    const nameIn = document.createElement('input');
+    nameIn.className = 'filter-input';
+    nameIn.placeholder = 'Space name (e.g. Work, Study, Side Project)';
+    const iconIn = document.createElement('input');
+    iconIn.className = 'filter-input';
+    iconIn.maxLength = 1;
+    iconIn.placeholder = '1-letter icon (optional, e.g. W)';
+
+    const colors = document.createElement('div');
+    colors.className = 'color-row';
+    [
+      ['crimson', '#fa1e4e'],
+      ['cyan', '#22d3ee'],
+      ['amber', '#f59e0b'],
+      ['violet', '#a855f7'],
+      ['emerald', '#10b981'],
+    ].forEach(([key, hex]) => {
+      const d = document.createElement('button');
+      d.type = 'button';
+      d.className = 'cdot' + (draftSpaceColor === key ? ' active' : '');
+      d.style.background = hex;
+      d.onclick = () => {
+        draftSpaceColor = key;
+        colors.querySelectorAll('.cdot').forEach((n) => n.classList.remove('active'));
+        d.classList.add('active');
+      };
+      colors.appendChild(d);
+    });
+
+    const createBtn = document.createElement('button');
+    createBtn.type = 'button';
+    createBtn.className = 'cta-btn';
+    createBtn.textContent = 'Create Isolated Space';
+    createBtn.onclick = () => {
+      const name = nameIn.value.trim();
+      if (!name) return;
+      send({ cmd: 'create_space', name, icon: iconIn.value.trim(), color: draftSpaceColor });
+      nameIn.value = '';
+      iconIn.value = '';
+    };
+
+    bodyEl.append(nameIn, iconIn, colors, createBtn);
+  }
+
   function renderPanel(state) {
     const p = state.sidebar_panel;
     panelEl.classList.toggle('open', Boolean(p));
@@ -267,11 +809,20 @@
       renderBookmarkList(state);
       return;
     }
+    if ((p === 'apps' || p === 'spaces') && renderedPanel === p && document.activeElement && bodyEl.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') {
+      return;
+    }
 
     renderedPanel = p;
     bodyEl.innerHTML = '';
 
-    if (p === 'gx') {
+    if (p === 'builder' || p === 'accent') {
+      renderBuilder(state);
+    } else if (p === 'apps') {
+      renderAppsPanel(state);
+    } else if (p === 'spaces') {
+      renderSpacesPanel(state);
+    } else if (p === 'gx') {
       titleEl.textContent = 'RAM Saver';
       const total = Math.max(1, state.active_count + state.sleeping_count);
       const savedPct = Math.round((state.sleeping_count / total) * 100);
@@ -296,7 +847,7 @@
           <button type="button" class="preset-btn ${secs === 900 ? 'active' : ''}" data-secs="900">15 min</button>
         </div>
         <button type="button" class="cta-btn" id="gx-sleep">Sleep All Inactive Tabs</button>
-        <div class="hint">Hidden tabs are suspended immediately (0% CPU, low memory) and unloaded after the timer while keeping pinned and audio tabs awake.</div>
+        <div class="hint">Hidden tabs and inactive Spaces are suspended immediately (0% CPU, low memory) while keeping pinned apps and audio tabs awake.</div>
       `;
       document.getElementById('gx-sleep').onclick = () => send({ cmd: 'sleep_inactive' });
       bodyEl.querySelectorAll('.preset-btn').forEach((b) => {
@@ -353,7 +904,7 @@
       titleEl.textContent = 'Passwords & Cookies';
       bodyEl.innerHTML = `
         <button type="button" class="cta-btn" id="vault-import">Import Brave .json / .csv</button>
-        <div class="hint"><strong>Cookies (.json):</strong> Export cookies from Brave and import here to stay logged in immediately.</div>
+        <div class="hint"><strong>Cookies (.json):</strong> Imported into the currently active Space so each Space can hold separate logins.</div>
         <div class="hint"><strong>Passwords (.csv):</strong> Export from <code>brave://password-manager/settings</code> to encrypt into Bravo's DPAPI Vault for 1-click Fill.</div>
       `;
       document.getElementById('vault-import').onclick = () => send({ cmd: 'import_logins' });
@@ -368,31 +919,17 @@
         <div class="hint">Blocks ad/tracker domains with fast 200-OK empty stubs plus YouTube player ad stripping and instant playback.</div>
       `;
       document.getElementById('sh-toggle').onclick = () => send({ cmd: 'toggle_shield' });
-    } else if (p === 'accent') {
-      titleEl.textContent = 'Accent Theme';
-      const list = document.createElement('div');
-      list.className = 'swatches';
-      [
-        ['crimson', 'Crimson', '#fa1e4e'],
-        ['cyan', 'Cyber Cyan', '#00e5ff'],
-        ['violet', 'Ultraviolet', '#a855f7'],
-        ['lime', 'Vapor Lime', '#84cc16'],
-        ['amber', 'Solar Gold', '#f59e0b'],
-      ].forEach(([key, label, hex]) => {
-        const sw = document.createElement('button');
-        sw.type = 'button';
-        sw.className = 'swatch' + (state.accent === key ? ' active' : '');
-        sw.innerHTML = `<span class="sdot" style="background:${hex}"></span><span>${label}</span>`;
-        sw.onclick = () => send({ cmd: 'set_accent', accent: key });
-        list.appendChild(sw);
-      });
-      bodyEl.appendChild(list);
     }
   }
 
   window.__bravoRender = function(state) {
     cachedState = state;
-    document.documentElement.dataset.accent = state.accent || 'crimson';
+    const lay = state.layout || {};
+    document.documentElement.dataset.theme = lay.surface_theme || 'graphite';
+    document.documentElement.dataset.radius = lay.radius || 'balanced';
+    document.documentElement.dataset.side = lay.sidebar_position === 'right' ? 'right' : 'left';
+    applyCustomAccent(state.accent_hex || '#fa1e4e');
+    renderRail(state);
     document.querySelectorAll('.rail-btn').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.panel === state.sidebar_panel);
     });

@@ -4,6 +4,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 
+use crate::layout::{LayoutConfig, PinnedApp, Space};
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Bookmark {
     pub url: String,
@@ -41,6 +43,7 @@ pub struct TabGroup {
     pub name: String,
     pub color: String, // "amber" | "cyan" | "crimson" | "violet" | "emerald"
     pub collapsed: bool,
+    pub space_id: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -50,6 +53,8 @@ pub struct SavedTab {
     pub pinned: bool,
     pub active: bool,
     pub group_id: Option<u64>,
+    pub space_id: u64,
+    pub app_id: Option<u64>,
 }
 
 pub struct Profile {
@@ -150,13 +155,29 @@ impl Profile {
                      title TEXT NOT NULL,
                      pinned INTEGER NOT NULL DEFAULT 0,
                      active INTEGER NOT NULL DEFAULT 0,
-                     group_id INTEGER
+                     group_id INTEGER,
+                     space_id INTEGER NOT NULL DEFAULT 1,
+                     app_id INTEGER
                  );
                  CREATE TABLE IF NOT EXISTS tab_groups (
                      id INTEGER PRIMARY KEY,
                      name TEXT NOT NULL,
                      color TEXT NOT NULL,
-                     collapsed INTEGER NOT NULL DEFAULT 0
+                     collapsed INTEGER NOT NULL DEFAULT 0,
+                     space_id INTEGER NOT NULL DEFAULT 1
+                 );
+                 CREATE TABLE IF NOT EXISTS spaces (
+                     id INTEGER PRIMARY KEY,
+                     name TEXT NOT NULL,
+                     icon TEXT NOT NULL DEFAULT 'P',
+                     color TEXT NOT NULL DEFAULT 'crimson'
+                 );
+                 CREATE TABLE IF NOT EXISTS pinned_apps (
+                     id INTEGER PRIMARY KEY AUTOINCREMENT,
+                     space_id INTEGER NOT NULL,
+                     name TEXT NOT NULL,
+                     url TEXT NOT NULL,
+                     position INTEGER NOT NULL DEFAULT 0
                  );
                  CREATE TABLE IF NOT EXISTS meta (
                      key TEXT PRIMARY KEY,
@@ -179,10 +200,32 @@ impl Profile {
                  );",
             )
             .map_err(|e| format!("schema init failed: {e}"))?;
-        // Migrate older bravo.db that lacked session_tabs.group_id.
+        // Migrate older bravo.db that lacked group_id / space_id / app_id.
         let _ = self
             .conn
             .execute("ALTER TABLE session_tabs ADD COLUMN group_id INTEGER", []);
+        let _ = self.conn.execute(
+            "ALTER TABLE session_tabs ADD COLUMN space_id INTEGER NOT NULL DEFAULT 1",
+            [],
+        );
+        let _ = self
+            .conn
+            .execute("ALTER TABLE session_tabs ADD COLUMN app_id INTEGER", []);
+        let _ = self.conn.execute(
+            "ALTER TABLE tab_groups ADD COLUMN space_id INTEGER NOT NULL DEFAULT 1",
+            [],
+        );
+        // Ensure Space 1 ("Personal") always exists for backwards-compatible logins.
+        let space_count: i64 = self
+            .conn
+            .query_row("SELECT COUNT(*) FROM spaces", [], |r| r.get(0))
+            .unwrap_or(0);
+        if space_count == 0 {
+            let _ = self.conn.execute(
+                "INSERT OR IGNORE INTO spaces (id, name, icon, color) VALUES (1, 'Personal', 'P', 'crimson')",
+                [],
+            );
+        }
         Ok(())
     }
 
@@ -222,21 +265,141 @@ impl Profile {
         let _ = self.set_meta("sleep_timeout_secs", &clamped.to_string());
     }
 
-    pub fn sidebar_visible(&self) -> bool {
-        self.get_meta("sidebar_visible").as_deref() != Some("0")
+    pub fn layout_config(&self) -> LayoutConfig {
+        if let Some(raw) = self.get_meta("layout_config") {
+            if let Ok(mut cfg) = serde_json::from_str::<LayoutConfig>(&raw) {
+                cfg.sanitize();
+                return cfg;
+            }
+        }
+        // Upgrade gracefully from legacy accent_color / sidebar_visible keys.
+        let mut cfg = LayoutConfig::default();
+        if let Some(accent) = self.get_meta("accent_color") {
+            cfg.accent = accent;
+        }
+        if self.get_meta("sidebar_visible").as_deref() == Some("0") {
+            cfg.sidebar_position = "hidden".to_string();
+        }
+        cfg.sanitize();
+        cfg
     }
 
-    pub fn set_sidebar_visible(&self, visible: bool) {
-        let _ = self.set_meta("sidebar_visible", if visible { "1" } else { "0" });
+    pub fn set_layout_config(&self, cfg: &LayoutConfig) {
+        if let Ok(json) = serde_json::to_string(cfg) {
+            let _ = self.set_meta("layout_config", &json);
+        }
+        let _ = self.set_meta("accent_color", &cfg.accent);
+        let _ = self.set_meta(
+            "sidebar_visible",
+            if cfg.sidebar_visible() { "1" } else { "0" },
+        );
     }
 
-    pub fn accent_color(&self) -> String {
-        self.get_meta("accent_color")
-            .unwrap_or_else(|| "crimson".to_string())
+    pub fn active_space_id(&self) -> u64 {
+        self.get_meta("active_space_id")
+            .and_then(|v| v.parse::<u64>().ok())
+            .filter(|&id| id >= 1)
+            .unwrap_or(1)
     }
 
-    pub fn set_accent_color(&self, accent: &str) {
-        let _ = self.set_meta("accent_color", accent);
+    pub fn set_active_space_id(&self, id: u64) {
+        let _ = self.set_meta("active_space_id", &id.max(1).to_string());
+    }
+
+    pub fn load_spaces(&self) -> Vec<Space> {
+        let mut stmt = match self
+            .conn
+            .prepare("SELECT id, name, icon, color FROM spaces ORDER BY id ASC")
+        {
+            Ok(s) => s,
+            Err(_) => return vec![default_space()],
+        };
+        let rows = stmt.query_map([], |r| {
+            Ok(Space {
+                id: r.get::<_, i64>(0)? as u64,
+                name: r.get(1)?,
+                icon: r.get(2)?,
+                color: r.get(3)?,
+            })
+        });
+        let mut list: Vec<Space> = match rows {
+            Ok(iter) => iter.filter_map(Result::ok).collect(),
+            Err(_) => Vec::new(),
+        };
+        if list.is_empty() {
+            list.push(default_space());
+        }
+        list
+    }
+
+    pub fn upsert_space(&self, space: &Space) -> Result<(), String> {
+        self.conn
+            .execute(
+                "INSERT INTO spaces (id, name, icon, color) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(id) DO UPDATE SET name = excluded.name, icon = excluded.icon, color = excluded.color",
+                params![space.id as i64, space.name, space.icon, space.color],
+            )
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
+    pub fn delete_space(&self, id: u64) -> Result<(), String> {
+        if id == 1 {
+            return Err("Default Space cannot be deleted".to_string());
+        }
+        self.conn
+            .execute("DELETE FROM pinned_apps WHERE space_id = ?1", params![id as i64])
+            .map_err(|e| e.to_string())?;
+        self.conn
+            .execute("DELETE FROM spaces WHERE id = ?1", params![id as i64])
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
+    pub fn load_pinned_apps(&self) -> Vec<PinnedApp> {
+        let mut stmt = match self.conn.prepare(
+            "SELECT id, space_id, name, url FROM pinned_apps ORDER BY position ASC, id ASC",
+        ) {
+            Ok(s) => s,
+            Err(_) => return Vec::new(),
+        };
+        let rows = stmt.query_map([], |r| {
+            Ok(PinnedApp {
+                id: r.get::<_, i64>(0)? as u64,
+                space_id: r.get::<_, i64>(1)? as u64,
+                name: r.get(2)?,
+                url: r.get(3)?,
+            })
+        });
+        match rows {
+            Ok(iter) => iter.filter_map(Result::ok).collect(),
+            Err(_) => Vec::new(),
+        }
+    }
+
+    pub fn add_pinned_app(&self, space_id: u64, name: &str, url: &str) -> Result<u64, String> {
+        let pos: i64 = self
+            .conn
+            .query_row(
+                "SELECT COALESCE(MAX(position), 0) + 1 FROM pinned_apps WHERE space_id = ?1",
+                params![space_id as i64],
+                |r| r.get(0),
+            )
+            .unwrap_or(1);
+        self.conn
+            .execute(
+                "INSERT INTO pinned_apps (space_id, name, url, position) VALUES (?1, ?2, ?3, ?4)",
+                params![space_id as i64, name, url, pos],
+            )
+            .map_err(|e| e.to_string())?;
+        Ok(self.conn.last_insert_rowid() as u64)
+    }
+
+    pub fn remove_pinned_app(&self, id: u64) -> Result<(), String> {
+        self.conn
+            .execute("DELETE FROM pinned_apps WHERE id = ?1", params![id as i64])
+            .map(|_| ())
+            .map_err(|e| e.to_string())
     }
 
     fn get_meta(&self, key: &str) -> Option<String> {
@@ -549,15 +712,21 @@ impl Profile {
             .map_err(|e| e.to_string())?;
         for g in groups {
             tx.execute(
-                "INSERT INTO tab_groups (id, name, color, collapsed) VALUES (?1, ?2, ?3, ?4)",
-                params![g.id as i64, g.name, g.color, if g.collapsed { 1 } else { 0 }],
+                "INSERT INTO tab_groups (id, name, color, collapsed, space_id) VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![
+                    g.id as i64,
+                    g.name,
+                    g.color,
+                    if g.collapsed { 1 } else { 0 },
+                    g.space_id as i64,
+                ],
             )
             .map_err(|e| e.to_string())?;
         }
         for (i, tab) in tabs.iter().enumerate() {
             tx.execute(
-                "INSERT INTO session_tabs (position, url, title, pinned, active, group_id)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                "INSERT INTO session_tabs (position, url, title, pinned, active, group_id, space_id, app_id)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                 params![
                     i as i64,
                     tab.url,
@@ -565,6 +734,8 @@ impl Profile {
                     if tab.pinned { 1 } else { 0 },
                     if tab.active { 1 } else { 0 },
                     tab.group_id.map(|id| id as i64),
+                    tab.space_id as i64,
+                    tab.app_id.map(|id| id as i64),
                 ],
             )
             .map_err(|e| e.to_string())?;
@@ -575,7 +746,7 @@ impl Profile {
     pub fn load_groups(&self) -> Vec<TabGroup> {
         let mut stmt = match self
             .conn
-            .prepare("SELECT id, name, color, collapsed FROM tab_groups ORDER BY id ASC")
+            .prepare("SELECT id, name, color, collapsed, space_id FROM tab_groups ORDER BY id ASC")
         {
             Ok(s) => s,
             Err(_) => return Vec::new(),
@@ -586,6 +757,7 @@ impl Profile {
                 name: r.get(1)?,
                 color: r.get(2)?,
                 collapsed: r.get::<_, i64>(3)? != 0,
+                space_id: r.get::<_, i64>(4).unwrap_or(1).max(1) as u64,
             })
         });
         match rows {
@@ -596,7 +768,7 @@ impl Profile {
 
     pub fn load_session(&self) -> Vec<SavedTab> {
         let mut stmt = match self.conn.prepare(
-            "SELECT url, title, pinned, active, group_id FROM session_tabs ORDER BY position ASC",
+            "SELECT url, title, pinned, active, group_id, space_id, app_id FROM session_tabs ORDER BY position ASC",
         ) {
             Ok(s) => s,
             Err(_) => return Vec::new(),
@@ -608,12 +780,23 @@ impl Profile {
                 pinned: r.get::<_, i64>(2)? != 0,
                 active: r.get::<_, i64>(3)? != 0,
                 group_id: r.get::<_, Option<i64>>(4)?.map(|v| v as u64),
+                space_id: r.get::<_, i64>(5).unwrap_or(1).max(1) as u64,
+                app_id: r.get::<_, Option<i64>>(6).ok().flatten().map(|v| v as u64),
             })
         });
         match rows {
             Ok(iter) => iter.filter_map(Result::ok).collect(),
             Err(_) => Vec::new(),
         }
+    }
+}
+
+fn default_space() -> Space {
+    Space {
+        id: 1,
+        name: "Personal".to_string(),
+        icon: "P".to_string(),
+        color: "crimson".to_string(),
     }
 }
 
@@ -641,6 +824,8 @@ mod tests {
                     pinned: true,
                     active: false,
                     group_id: Some(1),
+                    space_id: 1,
+                    app_id: None,
                 },
                 SavedTab {
                     url: "https://docs.rs".into(),
@@ -648,6 +833,8 @@ mod tests {
                     pinned: false,
                     active: true,
                     group_id: None,
+                    space_id: 1,
+                    app_id: None,
                 },
             ],
             &[TabGroup {
@@ -655,6 +842,7 @@ mod tests {
                 name: "Coding".into(),
                 color: "cyan".into(),
                 collapsed: false,
+                space_id: 1,
             }],
         )
         .unwrap();
@@ -673,5 +861,38 @@ mod tests {
         assert_eq!(dls.len(), 1);
         assert_eq!(p.get_download_path(dls[0].id).as_deref(), Some("C:\\tmp\\file.zip"));
         assert_eq!(p.get_download_path(9999), None);
+    }
+
+    #[test]
+    fn spaces_pinned_apps_and_layout_roundtrip() {
+        let p = Profile::open_in_memory();
+        let spaces = p.load_spaces();
+        assert_eq!(spaces.len(), 1);
+        assert_eq!(spaces[0].name, "Personal");
+
+        let work = Space {
+            id: 2,
+            name: "Work".into(),
+            icon: "W".into(),
+            color: "cyan".into(),
+        };
+        p.upsert_space(&work).unwrap();
+        assert_eq!(p.load_spaces().len(), 2);
+
+        let app_id = p.add_pinned_app(2, "Gmail", "https://mail.google.com").unwrap();
+        let apps = p.load_pinned_apps();
+        assert_eq!(apps.len(), 1);
+        assert_eq!(apps[0].id, app_id);
+        assert_eq!(apps[0].space_id, 2);
+
+        let mut cfg = LayoutConfig::from_template("bottom").unwrap();
+        cfg.accent = "#38bdf8".into();
+        p.set_layout_config(&cfg);
+        assert_eq!(p.layout_config(), cfg);
+
+        assert!(p.delete_space(1).is_err());
+        p.delete_space(2).unwrap();
+        assert_eq!(p.load_spaces().len(), 1);
+        assert!(p.load_pinned_apps().is_empty());
     }
 }

@@ -43,6 +43,7 @@ const TAB_SHORTCUTS_JS: &str = r#"
       const k = e.key.toLowerCase();
       if (k === 'n') { e.preventDefault(); send('new_private_window'); }
       else if (k === 'delete') { e.preventDefault(); send('clear_data'); }
+      else if (k === 'b') { e.preventDefault(); send('open_builder'); }
     } else if (e.ctrlKey && !e.shiftKey && !e.altKey) {
       const k = e.key.toLowerCase();
       if (k === 't') { e.preventDefault(); send('new_tab'); }

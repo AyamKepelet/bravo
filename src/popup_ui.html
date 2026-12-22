@@ -6,6 +6,8 @@
 <style>
   :root {
     --bg: #2a2a2e;
+    --frame: #1e1e22;
+    --input-bg: #161618;
     --elevated: #333338;
     --hover: #38383e;
     --border: rgba(255,255,255,0.10);
@@ -13,11 +15,37 @@
     --muted: #a0a0a8;
     --accent: #fa1e4e;
     --accent-soft: rgba(250,30,78,0.18);
+    --rad: 8px;
   }
-  [data-accent="cyan"]   { --accent: #00e5ff; --accent-soft: rgba(0,229,255,0.16); }
-  [data-accent="violet"] { --accent: #a855f7; --accent-soft: rgba(168,85,247,0.18); }
-  [data-accent="lime"]   { --accent: #84cc16; --accent-soft: rgba(132,204,22,0.16); }
-  [data-accent="amber"]  { --accent: #f59e0b; --accent-soft: rgba(245,158,11,0.16); }
+  [data-theme="oled"] {
+    --bg: #121216;
+    --frame: #08080a;
+    --input-bg: #000000;
+    --elevated: #1c1c22;
+    --hover: #25252d;
+  }
+  [data-theme="midnight"] {
+    --bg: #1b2333;
+    --frame: #131a27;
+    --input-bg: #0f141e;
+    --elevated: #243047;
+    --hover: #2c3b57;
+    --text: #e8eef8;
+    --muted: #93a4be;
+  }
+  [data-theme="light"] {
+    --bg: #f7f8fa;
+    --frame: #ebedf2;
+    --input-bg: #e3e6ec;
+    --elevated: #e8ebf1;
+    --hover: #dfe3ec;
+    --border: rgba(15,23,42,0.12);
+    --text: #181a1f;
+    --muted: #58606e;
+  }
+  [data-radius="sharp"]    { --rad: 4px; }
+  [data-radius="balanced"] { --rad: 8px; }
+  [data-radius="pill"]     { --rad: 13px; }
 
   * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
   html, body {
@@ -40,8 +68,8 @@
     padding: 4px 12px 8px;
   }
   .qcard {
-    border: 1px solid var(--border); background: #1e1e22; color: var(--text);
-    border-radius: 10px; padding: 9px 6px; display: flex; flex-direction: column;
+    border: 1px solid var(--border); background: var(--frame); color: var(--text);
+    border-radius: var(--rad); padding: 9px 6px; display: flex; flex-direction: column;
     align-items: center; gap: 5px; font-size: 11.5px; font-weight: 600;
   }
   .qcard:hover { background: var(--hover); border-color: var(--accent); }
@@ -63,12 +91,22 @@
   }
   .row-lbl { display: inline-flex; align-items: center; gap: 10px; }
   .row-lbl svg { width: 15px; height: 15px; stroke: var(--muted); fill: none; stroke-width: 1.85; }
-  .seg { display: inline-flex; background: #161618; border: 1px solid var(--border); border-radius: 7px; padding: 2px; gap: 2px; }
-  .seg-btn { border: none; background: transparent; color: var(--muted); padding: 3px 11px; border-radius: 5px; font-size: 12px; font-weight: 600; }
+  .seg { display: inline-flex; background: var(--input-bg); border: 1px solid var(--border); border-radius: 7px; padding: 2px; gap: 2px; }
+  .seg-btn { border: none; background: transparent; color: var(--muted); padding: 3px 9px; border-radius: 5px; font-size: 11.5px; font-weight: 600; }
   .seg-btn.active { background: var(--accent); color: #ffffff; }
   .zoom-box { display: inline-flex; align-items: center; gap: 4px; }
-  .zbtn { border: 1px solid var(--border); background: #161618; color: var(--text); padding: 3px 9px; border-radius: 6px; font-size: 12px; font-weight: 600; }
+  .zbtn { border: 1px solid var(--border); background: var(--input-bg); color: var(--text); padding: 3px 9px; border-radius: 6px; font-size: 12px; font-weight: 600; }
   .zbtn:hover { border-color: var(--accent); background: var(--hover); }
+  #view-builder { padding: 12px 14px; height: 100%; overflow-y: auto; display: flex; flex-direction: column; gap: 9px; }
+  .b-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .b-grid.three { grid-template-columns: repeat(3, 1fr); }
+  .b-grid.four { grid-template-columns: repeat(4, 1fr); }
+  .b-opt {
+    border: 1px solid var(--border); background: var(--frame); color: var(--muted);
+    padding: 6px 6px; border-radius: var(--rad); font-size: 11.5px; font-weight: 600; text-align: center;
+  }
+  .b-opt:hover { border-color: var(--accent); color: var(--text); }
+  .b-opt.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 
   /* Extensions popover view */
   #view-ext { padding: 12px 14px; height: 100%; display: flex; flex-direction: column; gap: 10px; }
@@ -151,6 +189,14 @@
       </button>
     </div>
     <div class="sep"></div>
+    <button type="button" class="menu-item" data-cmd="open_layout_builder">
+      <svg viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+      Build your browser <span class="shortcut">Ctrl+Shift+B</span>
+    </button>
+    <button type="button" class="menu-item" data-panel="spaces">
+      <svg viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>
+      Spaces (Workspaces)
+    </button>
     <div class="sec-title">Your Bravo</div>
     <button type="button" class="menu-item" data-panel="vault">
       <svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m21 3-9.5 9.5M15.5 8.5 19 12"/></svg>
@@ -187,7 +233,8 @@
         Sidebar
       </span>
       <div class="seg">
-        <button type="button" class="seg-btn" id="sb-on">On</button>
+        <button type="button" class="seg-btn" id="sb-left">Left</button>
+        <button type="button" class="seg-btn" id="sb-right">Right</button>
         <button type="button" class="seg-btn" id="sb-off">Off</button>
       </div>
     </div>
@@ -266,12 +313,49 @@
   <!-- View 4: Address Autocomplete -->
   <div id="view-sug" class="hidden" role="listbox"></div>
 
+  <!-- View 5: Fallback Layout Builder (when Sidebar is hidden) -->
+  <div id="view-builder" class="hidden" role="dialog" aria-label="Build Your Browser">
+    <div class="gm-head">
+      <span>Build Your Browser</span>
+      <button type="button" class="xbtn" id="bld-close" aria-label="Close">×</button>
+    </div>
+    <div class="hint">Sidebar is hidden. Adjust your bars, pick a template, or re-enable the Sidebar anytime.</div>
+    <div class="sec-title" style="padding:2px 0;">Templates</div>
+    <div class="b-grid">
+      <button type="button" class="b-opt" data-tpl="default">Bravo Default</button>
+      <button type="button" class="b-opt" data-tpl="shift">Shift Command</button>
+      <button type="button" class="b-opt" data-tpl="minimal">Minimal Focus</button>
+      <button type="button" class="b-opt" data-tpl="bottom">Bottom Bar</button>
+      <button type="button" class="b-opt" data-tpl="right_desk" style="grid-column:1/-1;">Right Workspace (Light)</button>
+    </div>
+    <div class="sec-title" style="padding:2px 0;">Sidebar Position</div>
+    <div class="b-grid three">
+      <button type="button" class="b-opt" id="bld-sb-left" data-patch='{"sidebar_position":"left"}'>Left</button>
+      <button type="button" class="b-opt" id="bld-sb-right" data-patch='{"sidebar_position":"right"}'>Right</button>
+      <button type="button" class="b-opt" id="bld-sb-hidden" data-patch='{"sidebar_position":"hidden"}'>Hidden</button>
+    </div>
+    <div class="sec-title" style="padding:2px 0;">Chrome Bar &amp; Theme</div>
+    <div class="b-grid">
+      <button type="button" class="b-opt" id="bld-pos-top" data-patch='{"chrome_position":"top"}'>Top Chrome</button>
+      <button type="button" class="b-opt" id="bld-pos-bot" data-patch='{"chrome_position":"bottom"}'>Bottom Chrome</button>
+    </div>
+    <div class="b-grid four">
+      <button type="button" class="b-opt" id="bld-th-graphite" data-patch='{"surface_theme":"graphite"}'>Graphite</button>
+      <button type="button" class="b-opt" id="bld-th-oled" data-patch='{"surface_theme":"oled"}'>OLED</button>
+      <button type="button" class="b-opt" id="bld-th-midnight" data-patch='{"surface_theme":"midnight"}'>Midnight</button>
+      <button type="button" class="b-opt" id="bld-th-light" data-patch='{"surface_theme":"light"}'>Light</button>
+    </div>
+    <button type="button" class="gbtn primary" id="bld-dnd">Drag &amp; Edit Toolbar</button>
+    <button type="button" class="gbtn" id="bld-reset">Reset to Default Layout</button>
+  </div>
+
 <script>
   const send = (msg) => window.ipc.postMessage(JSON.stringify(msg));
   const vMenu = document.getElementById('view-menu');
   const vExt = document.getElementById('view-ext');
   const vGroup = document.getElementById('view-group');
   const vSug = document.getElementById('view-sug');
+  const vBuilder = document.getElementById('view-builder');
   const gmTitle = document.getElementById('gm-title');
   const gmName = document.getElementById('gm-name');
   const gmSleep = document.getElementById('gm-sleep');
@@ -300,8 +384,18 @@
   document.querySelectorAll('[data-panel]').forEach((b) => { b.onclick = () => send({ cmd: 'open_sidebar_panel', panel: b.dataset.panel }); });
   document.querySelectorAll('[data-internal]').forEach((b) => { b.onclick = () => send({ cmd: 'open_internal', url: b.dataset.internal }); });
   document.getElementById('menu-groups').onclick = () => send({ cmd: 'open_popup', kind: 'group', group_id: null });
-  document.getElementById('sb-on').onclick = () => send({ cmd: 'set_sidebar', visible: true });
-  document.getElementById('sb-off').onclick = () => send({ cmd: 'set_sidebar', visible: false });
+  document.getElementById('sb-left').onclick = () => send({ cmd: 'update_layout', patch: { sidebar_position: 'left' } });
+  document.getElementById('sb-right').onclick = () => send({ cmd: 'update_layout', patch: { sidebar_position: 'right' } });
+  document.getElementById('sb-off').onclick = () => send({ cmd: 'update_layout', patch: { sidebar_position: 'hidden' } });
+  document.getElementById('bld-close').onclick = () => send({ cmd: 'close_popup' });
+  document.getElementById('bld-dnd').onclick = () => send({ cmd: 'set_toolbar_edit_mode', editing: !(lastState && lastState.toolbar_edit_mode) });
+  document.getElementById('bld-reset').onclick = () => send({ cmd: 'reset_layout' });
+  document.querySelectorAll('#view-builder [data-tpl]').forEach((b) => {
+    b.onclick = () => send({ cmd: 'apply_template', template: b.dataset.tpl });
+  });
+  document.querySelectorAll('#view-builder [data-patch]').forEach((b) => {
+    b.onclick = () => send({ cmd: 'update_layout', patch: JSON.parse(b.dataset.patch) });
+  });
   document.getElementById('z-out').onclick = () => send({ cmd: 'zoom_delta', delta: -10 });
   document.getElementById('z-in').onclick = () => send({ cmd: 'zoom_delta', delta: 10 });
   document.getElementById('z-reset').onclick = () => send({ cmd: 'zoom_reset' });
@@ -339,22 +433,47 @@
     bookmark: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>',
   };
 
+  function applyCustomAccent(hex) {
+    if (!hex) return;
+    document.documentElement.style.setProperty('--accent', hex);
+    const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
+    if (m) {
+      const r = parseInt(m[1], 16), g = parseInt(m[2], 16), b = parseInt(m[3], 16);
+      document.documentElement.style.setProperty('--accent-soft', `rgba(${r},${g},${b},0.18)`);
+    }
+  }
+
   window.__bravoRender = function(state) {
     const prevKind = lastState ? lastState.popup_kind : '';
     const prevGid = lastState ? lastState.popup_group_id : null;
     if (state.popup_kind && state.popup_kind !== prevKind) openedAt = Date.now();
     lastState = state;
-    document.documentElement.dataset.accent = state.accent || 'crimson';
+    const lay = state.layout || {};
+    document.documentElement.dataset.theme = lay.surface_theme || 'graphite';
+    document.documentElement.dataset.radius = lay.radius || 'balanced';
+    applyCustomAccent(state.accent_hex || '#fa1e4e');
 
     vMenu.classList.toggle('hidden', state.popup_kind !== 'menu');
     vExt.classList.toggle('hidden', state.popup_kind !== 'extensions');
     vGroup.classList.toggle('hidden', state.popup_kind !== 'group');
     vSug.classList.toggle('hidden', state.popup_kind !== 'suggestions');
+    vBuilder.classList.toggle('hidden', state.popup_kind !== 'builder');
 
     if (state.popup_kind === 'menu') {
-      document.getElementById('sb-on').classList.toggle('active', state.sidebar_visible);
-      document.getElementById('sb-off').classList.toggle('active', !state.sidebar_visible);
+      document.getElementById('sb-left').classList.toggle('active', lay.sidebar_position === 'left');
+      document.getElementById('sb-right').classList.toggle('active', lay.sidebar_position === 'right');
+      document.getElementById('sb-off').classList.toggle('active', lay.sidebar_position === 'hidden');
       document.getElementById('z-reset').textContent = `${state.zoom_pct}%`;
+    } else if (state.popup_kind === 'builder') {
+      document.getElementById('bld-sb-left').classList.toggle('active', lay.sidebar_position === 'left');
+      document.getElementById('bld-sb-right').classList.toggle('active', lay.sidebar_position === 'right');
+      document.getElementById('bld-sb-hidden').classList.toggle('active', lay.sidebar_position === 'hidden');
+      document.getElementById('bld-pos-top').classList.toggle('active', lay.chrome_position !== 'bottom');
+      document.getElementById('bld-pos-bot').classList.toggle('active', lay.chrome_position === 'bottom');
+      ['graphite', 'oled', 'midnight', 'light'].forEach((t) => {
+        document.getElementById('bld-th-' + t).classList.toggle('active', (lay.surface_theme || 'graphite') === t);
+      });
+      document.getElementById('bld-dnd').textContent = state.toolbar_edit_mode ? 'Done Editing Toolbar' : 'Drag & Edit Toolbar';
     } else if (state.popup_kind === 'extensions') {
       const sh = document.getElementById('ext-shield');
       sh.textContent = state.shield_enabled ? 'On' : 'Off';

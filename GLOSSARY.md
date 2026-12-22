@@ -54,4 +54,20 @@ _Avoid_: Settings menu, burger menu, context menu
 
 **Tab Group**:
 A named, color-coded collection of **Tabs** that can be collapsed, expanded, renamed, recolored, or slept together, persisted in Bravo's **Profile**.
-_Avoid_: Folder, workspace, stack
+_Avoid_: Folder, stack
+
+**Space**:
+An isolated browsing environment (e.g., Personal, Work, Study) with its own **Tabs**, **Tab Groups**, **Pinned Apps**, and dedicated WebView2 cookie/login directory.
+_Avoid_: Container, profile copy
+
+**Pinned App**:
+A dedicated web application (e.g., Gmail, WhatsApp, Discord, GitHub) pinned to a **Space**'s **Sidebar Rail** as a persistent icon separate from regular **Tabs**.
+_Avoid_: Shortcut, widget
+
+**Layout Builder**:
+Bravo's live browser customization panel (`Ctrl+Shift+B`) for applying **Templates**, moving the **Chrome Bar** (top/bottom) and **Sidebar Rail** (left/right/hidden), toggling or drag-reordering toolbar controls, and choosing surface themes, custom hex accents, density, and corner roundness.
+_Avoid_: Theme editor, settings drawer
+
+**Template**:
+A 1-click preset bundle of bar positions, density, corner radius, toolbar visibility, and surface theme applied via the **Layout Builder**.
+_Avoid_: Skin, preset pack

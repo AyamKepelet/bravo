@@ -17,16 +17,59 @@
     --accent: #fa1e4e;
     --accent-soft: rgba(250,30,78,0.16);
     --shield-on: #2dd4bf;
+    --rad: 8px;
+    --omni-rad: 16px;
+    --tabs-h: 40px;
+    --nav-h: 44px;
+    --bm-h: 30px;
+    --btn-hover: rgba(255,255,255,0.09);
   }
-  [data-accent="cyan"]   { --accent: #00e5ff; --accent-soft: rgba(0,229,255,0.15); }
-  [data-accent="violet"] { --accent: #a855f7; --accent-soft: rgba(168,85,247,0.18); }
-  [data-accent="lime"]   { --accent: #84cc16; --accent-soft: rgba(132,204,22,0.16); }
-  [data-accent="amber"]  { --accent: #f59e0b; --accent-soft: rgba(245,158,11,0.16); }
+  [data-theme="oled"] {
+    --frame: #000000;
+    --toolbar: #131316;
+    --tab-hover: #1b1b20;
+    --omnibox: #08080a;
+    --omnibox-focus: #000000;
+    --sep: #27272d;
+    --border: rgba(255,255,255,0.10);
+  }
+  [data-theme="midnight"] {
+    --frame: #0f141e;
+    --toolbar: #1b2333;
+    --tab-hover: #161d2b;
+    --omnibox: #0d121b;
+    --omnibox-focus: #090d14;
+    --sep: #2d384f;
+    --border: rgba(148,163,184,0.14);
+    --text: #e8eef8;
+    --muted: #93a4be;
+  }
+  [data-theme="light"] {
+    --frame: #e3e6ec;
+    --toolbar: #f7f8fa;
+    --tab-hover: #ecedf2;
+    --omnibox: #ebedf2;
+    --omnibox-focus: #ffffff;
+    --sep: #c9cfd9;
+    --border: rgba(15,23,42,0.10);
+    --text: #181a1f;
+    --muted: #58606e;
+    --shield-on: #0f766e;
+    --btn-hover: rgba(15,23,42,0.07);
+  }
+  [data-density="compact"] {
+    --tabs-h: 34px;
+    --nav-h: 38px;
+    --bm-h: 26px;
+  }
+  [data-radius="sharp"]    { --rad: 4px; --omni-rad: 6px; }
+  [data-radius="balanced"] { --rad: 8px; --omni-rad: 16px; }
+  [data-radius="pill"]     { --rad: 13px; --omni-rad: 20px; }
 
   * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
   html, body {
     width: 100%;
-    height: 114px;
+    height: 100%;
     background: var(--frame);
     color: var(--text);
     font: 13px/1.35 "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
@@ -43,19 +86,82 @@
   .chrome {
     display: flex;
     flex-direction: column;
-    height: 114px;
+    height: 100%;
     background: var(--frame);
   }
+  [data-pos="bottom"] .chrome {
+    border-top: 1px solid var(--border);
+  }
 
-  /* Row 1: Tab strip (40px) */
+  /* Row 1: Tab strip + integrated frameless window controls */
   .tabs-row {
     display: flex;
     align-items: center;
-    height: 40px;
-    padding: 5px 8px;
+    height: var(--tabs-h);
+    padding: 0 0 0 8px;
     gap: 4px;
     background: var(--frame);
   }
+  .drag-spacer {
+    flex: 0 0 28px;
+    height: 100%;
+  }
+  .win-ctrls {
+    display: inline-flex;
+    align-items: stretch;
+    height: 100%;
+    margin-left: 4px;
+    flex-shrink: 0;
+  }
+  .win-btn {
+    width: 42px;
+    height: 100%;
+    border: none;
+    border-radius: 0;
+    background: transparent;
+    color: var(--muted);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .win-btn:hover { background: var(--btn-hover); color: var(--text); }
+  .win-btn.win-close { width: 46px; }
+  .win-btn.win-close:hover { background: #e81123; color: #ffffff; }
+  .win-btn svg { width: 11px; height: 11px; stroke: currentColor; fill: none; stroke-width: 1.5; stroke-linecap: square; }
+  .space-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 24px;
+    padding: 0 8px;
+    border-radius: var(--rad);
+    border: 1px solid var(--border);
+    background: var(--toolbar);
+    color: var(--text);
+    font-size: 11.5px;
+    font-weight: 700;
+    flex-shrink: 0;
+    margin-right: 3px;
+  }
+  .space-chip:hover { border-color: var(--accent); }
+  .space-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .edit-pill {
+    height: 24px;
+    padding: 0 10px;
+    border-radius: 12px;
+    border: none;
+    background: var(--accent);
+    color: #ffffff;
+    font-size: 11.5px;
+    font-weight: 700;
+    flex-shrink: 0;
+  }
+  .edit-pill:hover { filter: brightness(1.1); }
   .tabs {
     display: flex;
     align-items: center;
@@ -114,8 +220,8 @@
     flex: 1 1 0;
     min-width: 48px;
     max-width: 220px;
-    height: 30px;
-    border-radius: 8px;
+    height: calc(var(--tabs-h) - 10px);
+    border-radius: var(--rad);
     position: relative;
     display: flex;
     align-items: center;
@@ -267,35 +373,36 @@
   .groups-btn:hover { background: var(--tab-hover); color: var(--text); }
   .groups-btn svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 
-  /* Row 2: Toolbar (44px) */
+  /* Row 2: Toolbar */
   .nav-row {
     display: flex;
     align-items: center;
-    height: 44px;
+    height: var(--nav-h);
     padding: 0 10px;
     gap: 4px;
     background: var(--toolbar);
   }
   .nav-btn {
-    border: none;
+    border: 1px solid transparent;
     background: transparent;
     color: var(--muted);
     width: 32px;
-    height: 32px;
-    border-radius: 8px;
+    height: calc(var(--nav-h) - 12px);
+    border-radius: var(--rad);
     display: inline-flex;
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
+    position: relative;
   }
-  .nav-btn:hover { background: rgba(255,255,255,0.08); color: var(--text); }
+  .nav-btn:hover { background: var(--btn-hover); color: var(--text); }
   .nav-btn.active-btn { background: var(--accent-soft); color: var(--accent); }
   .nav-btn svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 
   .omnibox {
     flex: 1;
-    height: 32px;
-    border-radius: 16px;
+    height: calc(var(--nav-h) - 12px);
+    border-radius: var(--omni-rad);
     background: var(--omnibox);
     border: 1px solid transparent;
     margin: 0 6px;
@@ -304,6 +411,16 @@
     align-items: center;
     gap: 7px;
     transition: border-color 120ms ease, background 120ms ease;
+    position: relative;
+  }
+  [data-editing="1"] .nav-row > [data-ctrl] {
+    border: 1px dashed var(--accent);
+    cursor: grab;
+  }
+  [data-editing="1"] .nav-row > [data-ctrl].drag-over {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+    background: var(--accent-soft);
   }
   .omnibox:focus-within {
     border-color: var(--accent);
@@ -397,11 +514,11 @@
   .ai-btn.active-btn { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
   .ai-btn svg { width: 14px; height: 14px; stroke: var(--accent); fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
-  /* Row 3: Bookmarks bar (30px) */
+  /* Row 3: Bookmarks bar */
   .bm-row {
     display: flex;
     align-items: center;
-    height: 30px;
+    height: var(--bm-h);
     padding: 0 10px;
     gap: 4px;
     background: var(--toolbar);
@@ -452,11 +569,15 @@
     position: fixed;
     left: 0;
     right: 0;
-    top: 112px;
+    bottom: 0;
     height: 2px;
     background: transparent;
     overflow: hidden;
     pointer-events: none;
+  }
+  [data-pos="bottom"] .load-bar {
+    bottom: auto;
+    top: 0;
   }
   .load-bar.active::after {
     content: "";
@@ -477,25 +598,42 @@
 </head>
 <body>
   <header class="chrome">
-    <nav class="tabs-row" aria-label="Tabs and Tab Groups">
+    <nav class="tabs-row" id="tabs-row" aria-label="Tabs and Tab Groups">
+      <button type="button" class="space-chip hidden" id="space-chip" title="Switch Space">
+        <span class="space-dot" id="space-dot"></span>
+        <span id="space-name">Personal</span>
+      </button>
       <div class="tabs" id="tabs" role="tablist"></div>
+      <div class="drag-spacer" aria-hidden="true"></div>
+      <button type="button" class="edit-pill hidden" id="edit-done-btn">Done Editing</button>
       <button type="button" class="groups-btn" id="groups-btn" aria-label="Tab groups" title="Create or manage Tab Groups">
         <svg viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><path d="M12 11v6M9 14h6"/></svg>
       </button>
+      <div class="win-ctrls" aria-label="Window controls">
+        <button type="button" class="win-btn" id="win-min" aria-label="Minimize" title="Minimize">
+          <svg viewBox="0 0 12 12"><line x1="1" y1="6" x2="11" y2="6"/></svg>
+        </button>
+        <button type="button" class="win-btn" id="win-max" aria-label="Maximize" title="Maximize">
+          <svg id="win-max-ic" viewBox="0 0 12 12"><rect x="1.5" y="1.5" width="9" height="9"/></svg>
+        </button>
+        <button type="button" class="win-btn win-close" id="win-close" aria-label="Close" title="Close">
+          <svg viewBox="0 0 12 12"><path d="M2 2l8 8M10 2l-8 8"/></svg>
+        </button>
+      </div>
     </nav>
 
-    <div class="nav-row">
-      <button type="button" class="nav-btn" id="back-btn" aria-label="Back" title="Back (Alt+Left)">
+    <div class="nav-row" id="nav-row">
+      <button type="button" class="nav-btn" id="back-btn" data-ctrl="back" aria-label="Back" title="Back (Alt+Left)">
         <svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>
       </button>
-      <button type="button" class="nav-btn" id="fwd-btn" aria-label="Forward" title="Forward (Alt+Right)">
+      <button type="button" class="nav-btn" id="fwd-btn" data-ctrl="forward" aria-label="Forward" title="Forward (Alt+Right)">
         <svg viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg>
       </button>
-      <button type="button" class="nav-btn" id="reload-btn" aria-label="Reload" title="Reload (Ctrl+R)">
+      <button type="button" class="nav-btn" id="reload-btn" data-ctrl="reload" aria-label="Reload" title="Reload (Ctrl+R)">
         <svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg>
       </button>
 
-      <div class="omnibox">
+      <div class="omnibox" data-ctrl="omnibox">
         <span class="site-ic" id="site-ic" aria-hidden="true"></span>
         <input id="url-input" type="text" aria-label="Address bar" placeholder="Search with Brave or enter address" autocomplete="off" spellcheck="false" />
         <button type="button" class="inline-btn fill-btn hidden" id="fill-btn" aria-label="Fill saved login" title="Fill saved login from Credential Vault">
@@ -508,24 +646,27 @@
         <button type="button" class="inline-btn" id="star-btn" aria-label="Bookmark this page" title="Bookmark this page">
           <svg viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
         </button>
-        <span class="omni-div" aria-hidden="true"></span>
+        <span class="omni-div" id="omni-div" aria-hidden="true"></span>
         <button type="button" class="shield-btn" id="shield-btn" aria-label="Toggle Bravo Shield" title="Toggle Bravo Shield (ads + YouTube)">
           <svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
           <span id="shield-count">0</span>
         </button>
       </div>
 
-      <button type="button" class="nav-btn" id="ext-btn" aria-label="Extensions" title="Extensions & Modules">
+      <button type="button" class="nav-btn" id="ext-btn" data-ctrl="extensions" aria-label="Extensions" title="Extensions & Modules">
         <svg viewBox="0 0 24 24"><path d="M19.439 7.85c-.049.322.059.648.289.878l1.568 1.568c.47.47.706 1.087.706 1.704s-.235 1.233-.706 1.704l-1.611 1.611a.98.98 0 0 1-.837.276c-.47-.07-.802-.48-.968-.925a2.501 2.501 0 1 0-3.214 3.214c.446.166.855.497.925.968a.979.979 0 0 1-.276.837l-1.61 1.61a2.404 2.404 0 0 1-1.705.707 2.402 2.402 0 0 1-1.704-.706l-1.568-1.568a1.026 1.026 0 0 0-.877-.29c-.493.074-.84.504-1.02.968a2.5 2.5 0 1 1-3.237-3.237c.464-.18.894-.527.967-1.02a1.026 1.026 0 0 0-.289-.877l-1.568-1.568A2.402 2.402 0 0 1 1.998 12c0-.617.236-1.234.706-1.704L4.23 8.77c.24-.24.581-.353.917-.303.515.077.877.528 1.073 1.01a2.5 2.5 0 1 0 3.259-3.259c-.482-.196-.933-.558-1.01-1.073-.05-.336.062-.676.303-.917l1.525-1.525A2.402 2.402 0 0 1 12 1.998c.617 0 1.234.236 1.704.706l1.568 1.568c.23.23.556.338.877.29.493-.074.84-.504 1.02-.968a2.5 2.5 0 1 1 3.237 3.237c-.464.18-.894.527-.967 1.02Z"/></svg>
       </button>
-      <button type="button" class="nav-btn" id="sidebar-btn" aria-label="Toggle sidebar" title="Toggle Sidebar">
+      <button type="button" class="nav-btn" id="sidebar-btn" data-ctrl="sidebar" aria-label="Toggle sidebar" title="Toggle Sidebar">
         <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg>
       </button>
-      <button type="button" class="ai-btn" id="ai-btn" aria-label="Ask Gemini side panel" title="Toggle Gemini AI Side Panel">
+      <button type="button" class="ai-btn" id="ai-btn" data-ctrl="ai" aria-label="Ask Gemini side panel" title="Toggle Gemini AI Side Panel">
         <svg viewBox="0 0 24 24"><path d="M12 3l1.9 5.6L19.5 10.5l-5.6 1.9L12 18l-1.9-5.6L4.5 10.5l5.6-1.9L12 3z"/></svg>
         Ask AI
       </button>
-      <button type="button" class="nav-btn" id="menu-btn" aria-label="Main Menu" title="Menu & Settings">
+      <button type="button" class="nav-btn" id="builder-btn" data-ctrl="builder" aria-label="Build your browser" title="Build your browser (Ctrl+Shift+B)">
+        <svg viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+      </button>
+      <button type="button" class="nav-btn" id="menu-btn" data-ctrl="menu" aria-label="Main Menu" title="Menu & Settings">
         <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
       </button>
     </div>
@@ -536,6 +677,18 @@
 
 <script>
   const send = (msg) => window.ipc.postMessage(JSON.stringify(msg));
+  const tabsRowEl = document.getElementById('tabs-row');
+  const winMaxBtn = document.getElementById('win-max');
+  const winMaxIc = document.getElementById('win-max-ic');
+  const navRowEl = document.getElementById('nav-row');
+  const groupsBtn = document.getElementById('groups-btn');
+  const spaceChip = document.getElementById('space-chip');
+  const spaceDot = document.getElementById('space-dot');
+  const spaceNameEl = document.getElementById('space-name');
+  const editDoneBtn = document.getElementById('edit-done-btn');
+  const readerBtn = document.getElementById('reader-btn');
+  const omniDiv = document.getElementById('omni-div');
+  const builderBtn = document.getElementById('builder-btn');
   const tabsEl = document.getElementById('tabs');
   const urlInput = document.getElementById('url-input');
   const siteIcEl = document.getElementById('site-ic');
@@ -567,17 +720,105 @@
   let sugIdx = -1;
   let typedQuery = '';
 
-  document.getElementById('groups-btn').onclick = () => send({ cmd: 'open_popup', kind: 'group', group_id: null });
-  document.getElementById('back-btn').onclick = () => send({ cmd: 'back' });
-  document.getElementById('fwd-btn').onclick = () => send({ cmd: 'forward' });
-  document.getElementById('reload-btn').onclick = () => send({ cmd: 'reload' });
-  document.getElementById('reader-btn').onclick = () => send({ cmd: 'toggle_reader' });
+  let draggingCtrl = null;
+
+  function applyCustomAccent(hex) {
+    if (!hex) return;
+    document.documentElement.style.setProperty('--accent', hex);
+    const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
+    if (m) {
+      const r = parseInt(m[1], 16), g = parseInt(m[2], 16), b = parseInt(m[3], 16);
+      document.documentElement.style.setProperty('--accent-soft', `rgba(${r},${g},${b},0.17)`);
+    }
+  }
+
+  function wireToolbarDragAndDrop() {
+    navRowEl.querySelectorAll(':scope > [data-ctrl]').forEach((el) => {
+      el.addEventListener('dragstart', (ev) => {
+        if (!lastState || !lastState.toolbar_edit_mode) { ev.preventDefault(); return; }
+        draggingCtrl = el.dataset.ctrl;
+        ev.dataTransfer.effectAllowed = 'move';
+        ev.dataTransfer.setData('text/plain', draggingCtrl);
+      });
+      el.addEventListener('dragover', (ev) => {
+        if (!lastState || !lastState.toolbar_edit_mode || !draggingCtrl) return;
+        ev.preventDefault();
+        el.classList.add('drag-over');
+      });
+      el.addEventListener('dragleave', () => el.classList.remove('drag-over'));
+      el.addEventListener('drop', (ev) => {
+        ev.preventDefault();
+        el.classList.remove('drag-over');
+        if (!lastState || !lastState.toolbar_edit_mode || !draggingCtrl) return;
+        const target = el.dataset.ctrl;
+        if (!target || target === draggingCtrl) return;
+        const order = (lastState.layout && lastState.layout.toolbar_order ? [...lastState.layout.toolbar_order] : []);
+        const fromIdx = order.indexOf(draggingCtrl);
+        const toIdx = order.indexOf(target);
+        if (fromIdx >= 0 && toIdx >= 0) {
+          order.splice(fromIdx, 1);
+          order.splice(toIdx, 0, draggingCtrl);
+          send({ cmd: 'reorder_toolbar', order });
+        }
+        draggingCtrl = null;
+      });
+      el.addEventListener('dragend', () => {
+        draggingCtrl = null;
+        navRowEl.querySelectorAll('.drag-over').forEach((n) => n.classList.remove('drag-over'));
+      });
+    });
+  }
+  wireToolbarDragAndDrop();
+
+  const wrapEditClick = (ctrl, fn) => () => {
+    if (lastState && lastState.toolbar_edit_mode && ctrl !== 'omnibox' && ctrl !== 'menu') {
+      send({ cmd: 'toggle_toolbar_control', control: ctrl });
+      return;
+    }
+    fn();
+  };
+
+  document.getElementById('win-min').onclick = () => send({ cmd: 'window_minimize' });
+  winMaxBtn.onclick = () => send({ cmd: 'window_toggle_maximize' });
+  document.getElementById('win-close').onclick = () => send({ cmd: 'exit_app' });
+  const isDragArea = (target) => !target.closest('button, .tab, .group-pill, .space-chip, input');
+  let lastDragClickAt = 0;
+  tabsRowEl.addEventListener('mousedown', (ev) => {
+    if (ev.button === 0 && isDragArea(ev.target)) {
+      ev.preventDefault();
+      const now = Date.now();
+      if (now - lastDragClickAt < 320) {
+        lastDragClickAt = 0;
+        send({ cmd: 'window_toggle_maximize' });
+      } else {
+        lastDragClickAt = now;
+        send({ cmd: 'window_drag' });
+      }
+    }
+  });
+
+  groupsBtn.onclick = () => send({ cmd: 'open_popup', kind: 'group', group_id: null });
+  spaceChip.onclick = () => {
+    if (!lastState || !lastState.spaces || lastState.spaces.length < 2) {
+      send({ cmd: 'open_sidebar_panel', panel: 'spaces' });
+      return;
+    }
+    const idx = lastState.spaces.findIndex((s) => s.id === lastState.active_space_id);
+    const next = lastState.spaces[(idx + 1) % lastState.spaces.length];
+    send({ cmd: 'switch_space', id: next.id });
+  };
+  editDoneBtn.onclick = () => send({ cmd: 'set_toolbar_edit_mode', editing: false });
+  document.getElementById('back-btn').onclick = wrapEditClick('back', () => send({ cmd: 'back' }));
+  document.getElementById('fwd-btn').onclick = wrapEditClick('forward', () => send({ cmd: 'forward' }));
+  document.getElementById('reload-btn').onclick = wrapEditClick('reload', () => send({ cmd: 'reload' }));
+  readerBtn.onclick = () => send({ cmd: 'toggle_reader' });
   shieldBtn.onclick = () => send({ cmd: 'toggle_shield' });
   fillBtn.onclick = () => send({ cmd: 'fill_login' });
   starBtn.onclick = () => send({ cmd: 'toggle_bookmark' });
-  extBtn.onclick = () => send({ cmd: 'open_popup', kind: 'extensions', group_id: null });
-  aiBtn.onclick = () => send({ cmd: 'toggle_ai_panel' });
-  sidebarBtn.onclick = () => send({ cmd: 'set_sidebar', visible: !(lastState && lastState.sidebar_visible) });
+  extBtn.onclick = wrapEditClick('extensions', () => send({ cmd: 'open_popup', kind: 'extensions', group_id: null }));
+  aiBtn.onclick = wrapEditClick('ai', () => send({ cmd: 'toggle_ai_panel' }));
+  sidebarBtn.onclick = wrapEditClick('sidebar', () => send({ cmd: 'set_sidebar', visible: !(lastState && lastState.sidebar_visible) }));
+  builderBtn.onclick = wrapEditClick('builder', () => send({ cmd: 'open_layout_builder' }));
   menuBtn.onclick = () => send({ cmd: 'open_popup', kind: 'menu', group_id: null });
 
   urlInput.addEventListener('input', () => {
@@ -625,6 +866,7 @@
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') send({ cmd: 'close_popup' });
     else if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'n') { e.preventDefault(); send({ cmd: 'new_private_window' }); }
+    else if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'b') { e.preventDefault(); send({ cmd: 'open_layout_builder' }); }
     else if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'delete') { e.preventDefault(); send({ cmd: 'clear_browsing_data' }); }
     else if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === 't') { e.preventDefault(); send({ cmd: 'new_tab' }); }
     else if (e.ctrlKey && !e.shiftKey && e.key.toLowerCase() === 'n') { e.preventDefault(); send({ cmd: 'new_window' }); }
@@ -741,11 +983,58 @@
   window.__bravoRender = function(state) {
     lastState = state;
     if (state.popup_kind !== 'suggestions') sugIdx = -1;
-    document.documentElement.dataset.accent = state.accent || 'crimson';
+    const layout = state.layout || {};
+    document.documentElement.dataset.theme = layout.surface_theme || 'graphite';
+    document.documentElement.dataset.density = layout.density || 'comfortable';
+    document.documentElement.dataset.radius = layout.radius || 'balanced';
+    document.documentElement.dataset.pos = layout.chrome_position || 'top';
+    document.documentElement.dataset.editing = state.toolbar_edit_mode ? '1' : '0';
+    applyCustomAccent(state.accent_hex || '#fa1e4e');
+
+    editDoneBtn.classList.toggle('hidden', !state.toolbar_edit_mode);
+
+    const hiddenSet = new Set(layout.hidden_controls || []);
+    groupsBtn.classList.toggle('hidden', hiddenSet.has('groups'));
+    readerBtn.classList.toggle('hidden', hiddenSet.has('reader'));
+    starBtn.classList.toggle('hidden', hiddenSet.has('star'));
+    shieldBtn.classList.toggle('hidden', hiddenSet.has('shield'));
+    omniDiv.classList.toggle('hidden', hiddenSet.has('shield'));
+
+    // Apply toolbar order and per-control visibility + drag state.
+    const order = layout.toolbar_order || [];
+    order.forEach((ctrl) => {
+      const node = navRowEl.querySelector(`:scope > [data-ctrl="${ctrl}"]`);
+      if (!node) return;
+      navRowEl.appendChild(node);
+      const isHidden = hiddenSet.has(ctrl) && ctrl !== 'omnibox' && ctrl !== 'menu';
+      node.classList.toggle('hidden', isHidden);
+      node.draggable = Boolean(state.toolbar_edit_mode);
+    });
+
+    // Show compact Space chip in tab bar when Sidebar is hidden or multiple Spaces exist.
+    const spaces = state.spaces || [];
+    const activeSpace = spaces.find((s) => s.id === state.active_space_id) || spaces[0];
+    const showSpaceChip = Boolean(activeSpace && (!state.sidebar_visible || spaces.length > 1));
+    spaceChip.classList.toggle('hidden', !showSpaceChip);
+    if (activeSpace) {
+      spaceNameEl.textContent = activeSpace.name;
+      spaceDot.style.background = GROUP_COLORS[activeSpace.color] || '#fa1e4e';
+      spaceChip.title = spaces.length > 1
+        ? `Space: ${activeSpace.name} (click to switch)`
+        : `Space: ${activeSpace.name} (click to manage Spaces)`;
+    }
+
     menuBtn.classList.toggle('active-btn', state.popup_kind === 'menu');
+    winMaxBtn.title = state.is_maximized ? 'Restore Down' : 'Maximize';
+    winMaxBtn.setAttribute('aria-label', state.is_maximized ? 'Restore Down' : 'Maximize');
+    winMaxIc.innerHTML = state.is_maximized
+      ? '<rect x="1.5" y="3.5" width="7" height="7"/><path d="M3.5 3.5V1.5h7v7h-2"/>'
+      : '<rect x="1.5" y="1.5" width="9" height="9"/>';
     extBtn.classList.toggle('active-btn', state.popup_kind === 'extensions');
+    builderBtn.classList.toggle('active-btn', state.sidebar_panel === 'builder' || state.popup_kind === 'builder');
     aiBtn.classList.toggle('active-btn', Boolean(state.ai_panel_open));
     sidebarBtn.classList.toggle('active-btn', Boolean(state.sidebar_visible));
+    bmEl.classList.toggle('hidden', layout.show_bookmarks_bar === false);
 
     tabsEl.innerHTML = '';
     const renderedIds = new Set();

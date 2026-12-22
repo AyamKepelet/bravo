@@ -19,6 +19,8 @@
 - **Chrome & UI**: `"Segoe UI Variable", "Segoe UI", system-ui, sans-serif` — native Windows legibility at 12-13.5px.
 - **Reader Mode**: `"Segoe UI"` / `Georgia` toggle, 720px max measure, 1.75 line-height.
 
-## Layout & Principles
-- **L-shaped App Shell**: 48px collapsible left **Sidebar Rail** (expands to 316px when a panel is open) + 114px top **Chrome Bar** (40px rounded tabs with favicons, fading titles & **Tab Groups** + 44px navigation/omnibox/menu + 30px bookmarks strip).
-- **Geometry**: 8px tabs and buttons, 16px omnibox pill, 14px New Tab tiles, inline SVG icons only (no emojis), distinct hover/focus states on every control.
+## Surface Themes & Customization
+- **4 Surface Themes**: `graphite` (default `#161618` / `#2a2a2e`), `oled` (`#000000` / `#131316`), `midnight` (`#0f141e` / `#1b2333`), and `light` (`#e3e6ec` / `#f7f8fa`).
+- **Accent**: 5 presets (`crimson`, `cyan`, `violet`, `lime`, `amber`) plus any custom `#rrggbb` hex picker value.
+- **Modular Shell**: Top or Bottom **Chrome Bar** (`114px`/`84px` comfortable, `98px`/`72px` compact), Left, Right, or Hidden 52px **Sidebar Rail** (320px when a panel is open), opposite-edge **Ask AI** panel, drag-and-drop toolbar ordering, optional control visibility chips, **Spaces** with isolated logins, and **Pinned Web Apps** dock.
+- **Geometry**: Switchable corner radius (`sharp` 4px, `balanced` 8px, `pill` 13px), inline SVG icons only, distinct hover/focus states on every control.
